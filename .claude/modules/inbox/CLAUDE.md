@@ -1,0 +1,1 @@
+- **Inbox** — raw capture in `inbox/`. When session start shows `[Inbox] N`, ask at a suitable moment whether to process it; `inbox-process` skill.

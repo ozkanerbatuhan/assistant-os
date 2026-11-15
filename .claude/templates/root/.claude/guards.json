@@ -1,0 +1,67 @@
+{
+  "_comment": "Tool guards. An instruction in CLAUDE.md is advice; a hook is certain. When a lesson exists and the mistake happens AGAIN, turn the lesson into a guard here. Fields: id, event (pre|post), tools (tool names; omit = any matched tool), field (command|file_path, default command), pattern (regex, case-insensitive) OR builtin (python function in guard.py), unless (regex that cancels the match), action (deny|ask|remind), message, lesson (lesson slug: every deny/ask is logged as a `recurred` verdict for it), quiet_minutes (remind at most this often), module (only active when that module is enabled).",
+  "guards": [
+    {
+      "id": "heredoc-python-write",
+      "event": "pre",
+      "tools": ["Bash", "PowerShell"],
+      "builtin": "heredoc_python_write",
+      "action": "deny",
+      "lesson": "heredoc-escape-corruption",
+      "message": "A heredoc feeds Python code that writes a file and the text contains backslash escapes. Sequences like \\n or \\d get interpreted twice and corrupt the file. Use the Edit/Write tool; if a script is needed, Write it to a .py file first, then run it."
+    },
+    {
+      "id": "secret-in-commit",
+      "event": "pre",
+      "tools": ["Bash", "PowerShell"],
+      "builtin": "secret_in_staged",
+      "action": "deny",
+      "lesson": "secret-scan-before-commit",
+      "message": "The staged changes look like they contain a secret (key, token or password). Unstage that file or remove the value, then commit. Report the KIND of secret to the user, never the value."
+    },
+    {
+      "id": "force-push",
+      "event": "pre",
+      "tools": ["Bash", "PowerShell"],
+      "pattern": "\\bgit\\b[^|;&]*\\bpush\\b[^|;&]*(--force(?!-with-lease)|\\s-f\\b)",
+      "action": "ask",
+      "message": "Force push rewrites remote history. Confirm with the user."
+    },
+    {
+      "id": "discard-work",
+      "event": "pre",
+      "tools": ["Bash", "PowerShell"],
+      "pattern": "\\bgit\\b[^|;&]*\\b(reset\\s+--hard|clean\\s+-[a-z]*f|checkout\\s+--\\s|restore\\s+(?!--staged))",
+      "action": "ask",
+      "message": "This discards uncommitted work, possibly lines written by another session. Look at `git status` and `git diff` first; remove only your own changes."
+    },
+    {
+      "id": "recursive-delete",
+      "event": "pre",
+      "tools": ["Bash", "PowerShell"],
+      "pattern": "\\brm\\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\\b|\\bRemove-Item\\b[^|;]*-Recurse|\\brmdir\\s+/s\\b|\\bdel\\s+/s\\b",
+      "unless": "(node_modules|__pycache__|\\.pytest_cache|[\\\\/]te?mp[\\\\/]|scratchpad|\\bdist\\b|\\bbuild\\b|\\.state)",
+      "action": "ask",
+      "message": "Recursive delete. Show the user what is in the target and make sure a backup exists before deleting."
+    },
+    {
+      "id": "commit-work-log",
+      "event": "post",
+      "tools": ["Bash", "PowerShell"],
+      "pattern": "\\bgit\\b[^|;&]*\\bcommit\\b",
+      "action": "remind",
+      "quiet_minutes": 20,
+      "quiet_if_command": "work_log\\.py[^|;&]*\\badd\\b",
+      "message": "[Assume interruption] A commit was made. If it was a meaningful piece of work, record it now: `python .claude/scripts/work_log.py add --summary \"...\" --ref <path>`. Do not leave it for the end of the session; context can be reset at any time."
+    },
+    {
+      "id": "mcp-add-placement",
+      "event": "pre",
+      "module": "mcp-hub",
+      "tools": ["Bash", "PowerShell", "Edit", "Write"],
+      "builtin": "mcp_add",
+      "action": "remind",
+      "message": "[MCP add] Before adding a server decide where it lives: `python .claude/scripts/mcp_placement.py --name <name> -- <command...>` (add `--remote` for an HTTP server) measures RAM and 30-day usage and recommends HUB (started on demand) or DIRECT (open in every terminal). Show the user the one-line result and get their OK."
+    }
+  ]
+}

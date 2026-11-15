@@ -1,0 +1,1 @@
+- **Workers** — heavy reading, counting, classifying and mechanical conversion go to free models: `orchestrate` skill → `python .claude/scripts/worker_task.py run`. Verify every answer and `rate` it. Planning, decisions and writing files stay with you. Never send secrets, `private/`, or employer / customer documents.

@@ -1,0 +1,1 @@
+- **Sync** — pull at session start, commit + push at session end to the private remote. A health warning about divergence or a refused push means: stop and merge by hand, do not force. "Commit" from {{USER}} includes fetch + push; never force push without asking.

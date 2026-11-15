@@ -1,0 +1,4 @@
+{
+  "_comment": "Project registry for the project-cards module. Add one entry per project. paths: folders (absolute, or relative to this folder) whose files belong to the project. aliases: names the user says. note: the project's note inside this folder. thread: text that appears in its `### Thread:` heading. rules: how to work in this project. lessons: slugs from memory/lessons/. After editing: python .claude/scripts/project_context.py check",
+  "projects": {}
+}

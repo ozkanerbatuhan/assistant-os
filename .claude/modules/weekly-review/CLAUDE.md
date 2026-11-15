@@ -1,0 +1,1 @@
+- **Weekly review** — `weekly-review` skill: scorecard reds, lessons that recur / mislead / never help, contradicting lessons, stale threads, deferred work. Offer it when the last one was 7+ days ago.

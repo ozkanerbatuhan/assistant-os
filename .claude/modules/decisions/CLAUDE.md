@@ -1,0 +1,1 @@
+- **Decision network** — end a decision that affects other notes with `· affects: [[Note A]], [[Note B]]`; then `python .claude/scripts/decision_impact.py check --days 1` shows linked notes that went stale. `list` and `who "<note>"` look decisions up.

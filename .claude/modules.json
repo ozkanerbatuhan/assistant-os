@@ -1,0 +1,89 @@
+{
+  "_comment": "Module registry. setup.py reads this: enabled modules decide which hooks are registered (-> .claude/hooks.json -> settings.local.json) and which skills are copied from .claude/modules/<module>/skills/ into .claude/skills/. Scripts always stay in .claude/scripts; a script whose module is off is simply never called.",
+  "modules": {
+    "core": {
+      "title": "Core memory",
+      "always": true,
+      "summary": "Session bridge (Last-Session), story threads, standing rules, lessons with local recall, tool guards, work log, machine manifest, health check, self-update.",
+      "hooks": [
+        {"event": "SessionStart", "script": "hook.py", "args": "start", "timeout": 30},
+        {"event": "SessionStart", "script": "session_context.py", "args": "threads", "timeout": 15},
+        {"event": "SessionStart", "script": "session_context.py", "args": "rules", "timeout": 15},
+        {"event": "UserPromptSubmit", "script": "hook.py", "args": "prompt", "timeout": 5},
+        {"event": "UserPromptSubmit", "script": "recall.py", "timeout": 30},
+        {"event": "SessionEnd", "script": "hook.py", "args": "end", "timeout": 10},
+        {"event": "PreToolUse", "matcher": "Bash|PowerShell|Edit|Write", "script": "guard.py", "args": "pre", "timeout": 5},
+        {"event": "PostToolUse", "matcher": "Bash|PowerShell", "script": "guard.py", "args": "post", "timeout": 5},
+        {"event": "PreCompact", "script": "hook.py", "args": "compact", "timeout": 10}
+      ],
+      "skills": ["setup", "update", "session-close", "doctor"]
+    },
+    "project-cards": {
+      "title": "Project cards",
+      "summary": "Touch a project's files or mention its name and its card is injected once per session: how to work in it, recent work, the lessons you already paid for there.",
+      "hooks": [
+        {"event": "UserPromptSubmit", "script": "project_context.py", "args": "prompt", "timeout": 6},
+        {"event": "PreToolUse", "matcher": "Read|Edit|Write|Bash|PowerShell|Grep|Glob", "script": "project_context.py", "args": "tool", "timeout": 5}
+      ],
+      "skills": []
+    },
+    "scorecard": {
+      "title": "Scorecard",
+      "summary": "Weekly outcome metrics, not activity: repeated mistakes, lessons that never got a verdict, sessions that ended without memory, hook errors. Red lines show up at session start.",
+      "hooks": [],
+      "skills": []
+    },
+    "decisions": {
+      "title": "Decision network",
+      "summary": "`**Decision:**` lines are collected into memory/Decisions.md; a changed decision strikes the old one and flags linked notes that went stale.",
+      "hooks": [],
+      "skills": []
+    },
+    "daily-log": {
+      "title": "Daily log",
+      "summary": "At session end a background `claude -p` (Haiku, tools off) condenses the transcript into log/daily/. Costs a small amount of your Claude usage per session.",
+      "hooks": [],
+      "skills": []
+    },
+    "sync": {
+      "title": "Multi-machine sync",
+      "summary": "Pull at session start, commit + push at session end, to YOUR private git remote. Diverged machines are reported instead of failing silently.",
+      "hooks": [],
+      "skills": []
+    },
+    "inbox": {
+      "title": "Inbox",
+      "summary": "Drop raw notes into inbox/. Session start reminds you how many are waiting; the inbox-process skill files them, links them and archives the originals.",
+      "hooks": [],
+      "skills": ["inbox-process"]
+    },
+    "weekly-review": {
+      "title": "Weekly review",
+      "summary": "One guided pass: contradicting lessons, stale threads, lessons that mislead or never help, deferred work, scorecard reds.",
+      "hooks": [],
+      "skills": ["weekly-review"]
+    },
+    "workers": {
+      "title": "Free workers (orchestration)",
+      "summary": "Long reading, counting, classifying and mechanical conversion go to free models through the OpenCode CLI; Claude plans, verifies and writes. Spawning a Claude sub-agent triggers a reminder to try a worker first.",
+      "hooks": [
+        {"event": "PreToolUse", "matcher": "Agent|Task", "script": "worker_task.py", "args": "nudge", "timeout": 5}
+      ],
+      "skills": ["orchestrate"],
+      "requires_tools": ["opencode"]
+    },
+    "mcp-hub": {
+      "title": "MCP hub (lazy loading)",
+      "summary": "Rarely used MCP servers move behind one local proxy (avelino/mcp): started on first call, shut down when idle. Saves RAM per terminal and keeps the tool list short.",
+      "hooks": [],
+      "skills": ["mcp-hub"],
+      "touches_outside_folder": "Installs the proxy binary under ~/.mcp-proxy, writes ~/.config/mcp/servers.json and edits ~/.claude.json (backed up first). Only runs when you explicitly ask for it."
+    },
+    "brain-web": {
+      "title": "Brain in the browser",
+      "summary": "Local read-only web view of memory, threads, lessons, work log and scorecard at http://127.0.0.1:8787.",
+      "hooks": [],
+      "skills": []
+    }
+  }
+}

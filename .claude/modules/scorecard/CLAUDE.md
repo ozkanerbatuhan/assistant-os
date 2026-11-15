@@ -1,0 +1,1 @@
+- **Scorecard** — `python .claude/scripts/scorecard.py` shows outcome metrics and what to do about each red line; it is written at session end and red lines appear at session start. The card is for you to fix the system first, not a report for {{USER}}.

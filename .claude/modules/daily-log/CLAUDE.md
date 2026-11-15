@@ -1,0 +1,1 @@
+- **Daily log** — each session leaves an entry in `log/daily/` (background, at session end and before compaction). With `"daily_summary": "model"` a memory-check suggestion may appear at session start: verify it, apply it if right, ignore it if wrong.

@@ -1,0 +1,1 @@
+- **Project cards** — registry `.claude/projects.json`. Touching a project's files or naming it injects its card once per session; follow the card. New project, new rule, new lesson for a project → update the registry, then `python .claude/scripts/project_context.py check`.

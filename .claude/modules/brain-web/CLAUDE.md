@@ -1,0 +1,1 @@
+- **Brain in the browser** — `python .claude/scripts/brain_web.py open` (stop: `stop`) shows memory, lessons, work log, scorecard and health at http://127.0.0.1:8787, read-only.

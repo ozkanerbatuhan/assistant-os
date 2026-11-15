@@ -1,0 +1,1 @@
+- **Core memory** — bridge, threads, rules, lessons with local recall, guards (`.claude/guards.json`), work log, machine manifest. Skills: `session-close`, `doctor`, `update`, `setup`.
