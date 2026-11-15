@@ -1,0 +1,13 @@
+assistant-os
+Copyright (c) 2026 ozkanerbatuhan. MIT License (see LICENSE).
+
+Acknowledgements
+
+Parts of this project (the session bridge, the work log and the browser view)
+started as adaptations of ideas and code from AvenoxBeyin
+(https://github.com/avenoxai/avenoxbeyin), MIT License, Copyright (c) its
+authors.
+
+The MCP hub module installs and drives avelino/mcp
+(https://github.com/avelino/mcp), MIT License. Its binary is downloaded from
+that project's releases and is not redistributed here.

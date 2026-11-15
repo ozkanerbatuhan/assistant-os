@@ -205,4 +205,4 @@ kartları, MCP hub. Hub [avelino/mcp](https://github.com/avelino/mcp)'yi (MIT) k
 
 ## Lisans
 
-MIT. Bkz. [LICENSE](LICENSE).
+MIT. Bkz. [LICENSE](LICENSE) ve [NOTICE](NOTICE).

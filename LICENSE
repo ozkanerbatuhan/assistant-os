@@ -19,14 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Acknowledgement
-
-Parts of this project (the session bridge, the work log, capture and the
-browser view) started as adaptations of ideas and code from AvenoxBeyin
-(https://github.com/avenoxai/avenoxbeyin), MIT License, Copyright (c) its
-authors. The MCP hub module installs and drives avelino/mcp
-(https://github.com/avelino/mcp), MIT License; its binary is downloaded from
-that project's releases and is not redistributed here.

@@ -31,7 +31,7 @@ import lib  # noqa: E402
 
 SYSTEM_DIRS = [".claude/scripts", ".claude/modules", ".claude/templates", ".claude/tests", "docs"]
 SYSTEM_FILES = [".claude/modules.json", ".claude/VERSION", ".claude/upstream.json", "README.md",
-                "README.tr.md", "CHANGELOG.md", "LICENSE"]
+                "README.tr.md", "CHANGELOG.md", "LICENSE", "NOTICE"]
 SKIP_NAMES = {"__pycache__", ".state"}
 CACHE = os.path.join(lib.STATE_DIR, "update-check.json")
 CHECK_EVERY = 24 * 3600

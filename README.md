@@ -237,4 +237,4 @@ hub. The hub drives [avelino/mcp](https://github.com/avelino/mcp) (MIT).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
