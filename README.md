@@ -102,6 +102,18 @@ session ends without being closed, an automatic section is built from those reco
 at the top of `Last-Session.md`, labelled as automatic. Closing properly (`session-close` skill)
 replaces it with a full section.
 
+Long sessions are the ones most likely to be lost, so a Stop hook watches the context size from
+the transcript tail: past 200k tokens, and again every +100k, the turn pauses once so the
+assistant writes a record and an interim Last-Session line. Put `[no-save]` in a message to skip.
+
+### Onboarding profile
+Setup is a short interview, not a form: your name and how to be addressed, the assistant's name,
+language and tone, what you do, what you are working on, your goals and machines, and a folder
+layout (`flat`, or `numbered`: `100-Command-Center` … `900-Archive`). Answers go to the profile
+(`onboarding.py`) and fill the "About" block of `memory/Core.md`. Skipped a question on day one?
+Every session start reminds the assistant to ask for one or two missing fields at a natural
+moment, until the profile is complete or you decline a field (`onboarding.py skip <field>`).
+
 ### Lessons and local recall
 A lesson is one Markdown file: the fact, why (the incident), how to apply it. On every message a
 local BM25 search (no model call, nothing leaves your machine) adds the few lessons and note
@@ -142,7 +154,7 @@ settings are generated from one definition file, so two machines never drift apa
 
 ### Doctor and tests
 `doctor.py` checks health by outside observation: it runs each hook with JSON on stdin and
-inspects the real output. `test_system.py` (35 tests) installs the system in a temporary copy
+inspects the real output. `test_system.py` (42 tests) installs the system in a temporary copy
 and exercises it end to end. Background failures are written to a health file and shown at
 the next session start instead of failing silently.
 
@@ -161,6 +173,7 @@ Choose at setup; change later with `python .claude/scripts/setup.py enable|disab
 | `sync` | Pull at session start, commit and push at session end, to your private remote. Reports divergence; refuses to push to the public template. | needs a private git remote |
 | `workers` | Long reading, counting, classifying and mechanical conversion go to free models through the [OpenCode](https://opencode.ai) CLI or any OpenAI-compatible endpoint. Claude plans, verifies, rates and writes. | text is sent to a third party; free tiers have limits |
 | `mcp-hub` | Rarely used MCP servers move behind one local proxy ([avelino/mcp](https://github.com/avelino/mcp)) that starts them on first call and stops them when idle. | **changes global config**: `~/.claude.json`, `~/.config/mcp/`, `~/.mcp-proxy/` (backed up, dry run by default, one command to undo) |
+| `lesson-areas` | Field-specific lessons go to `memory/lessons/INDEX-<area>.md`; touching a matching file (extension or path pattern from `areas.json`) injects that index once per session, so `INDEX.md` stays short as lessons grow. | none |
 | `brain-web` | Read-only local web view of memory, lessons, work log, scorecard and health. | opens `127.0.0.1:8787` |
 
 ## Skills

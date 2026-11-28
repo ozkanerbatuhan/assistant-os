@@ -14,9 +14,18 @@
         {"event": "SessionEnd", "script": "hook.py", "args": "end", "timeout": 10},
         {"event": "PreToolUse", "matcher": "Bash|PowerShell|Edit|Write", "script": "guard.py", "args": "pre", "timeout": 5},
         {"event": "PostToolUse", "matcher": "Bash|PowerShell", "script": "guard.py", "args": "post", "timeout": 5},
-        {"event": "PreCompact", "script": "hook.py", "args": "compact", "timeout": 10}
+        {"event": "PreCompact", "script": "hook.py", "args": "compact", "timeout": 10},
+        {"event": "Stop", "script": "context_fill.py", "timeout": 5}
       ],
       "skills": ["setup", "update", "session-close", "doctor"]
+    },
+    "lesson-areas": {
+      "title": "Area lesson indexes",
+      "summary": "Field-specific lessons live in memory/lessons/INDEX-<area>.md; touching a matching file (by extension or path) injects that area's index once per session. Keeps INDEX.md short as lessons grow.",
+      "hooks": [
+        {"event": "PreToolUse", "matcher": "Read|Edit|Write", "script": "area_lessons.py", "timeout": 5}
+      ],
+      "skills": []
     },
     "project-cards": {
       "title": "Project cards",

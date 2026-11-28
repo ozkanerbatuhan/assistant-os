@@ -151,6 +151,13 @@ def start():
     if u:
         parts.append(u)
 
+    def prof():
+        import onboarding
+        return onboarding.brief()
+    pb = optional("onboarding", prof)
+    if pb:
+        parts.append(pb)
+
     tail = "[Memory] Identity: %s, %s's thinking partner. Continuity is your job." % (
         cfg.get("assistant_name") or "Assistant", cfg.get("user_name") or "the user")
     n = inbox_count()

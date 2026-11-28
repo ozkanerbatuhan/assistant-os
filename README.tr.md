@@ -99,7 +99,16 @@ Sığmayan hat kaybolmaz, başlığıyla listelenir.
 **Yarıda kesilen oturum iz bırakır.** İş sürerken asistan biten her parçayı `work_log.py add`
 ile kaydeder. Altı mesaj boyunca kayıt yoksa hatırlatılır. Oturum kapatılmadan biterse bu
 kayıtlardan otomatik bir bölüm derlenip `Last-Session.md`'nin başına konur. Düzgün kapatınca
-(`session-close`) yerini tam bölüm alır.
+(`session-close`) yerini tam bölüm alır. En çok uzun oturumlar kaybolduğu için bir Stop hook'u
+transkriptin sonundan bağlam boyunu okur: 200k token'ı geçince ve sonra her +100k'da tur bir kez
+durur, asistan kayıt ve ara satır yazar. Mesaja `[no-save]` yazarsan atlanır.
+
+**Tanışma profili.** Kurulum form değil kısa bir sohbettir: adın ve sana nasıl hitap edileceği,
+asistanın adı, dili ve üslubu, ne iş yaptığın, şu an ne üstünde çalıştığın, hedeflerin,
+makinelerin ve klasör düzeni (`flat` ya da `numbered`: `100-Command-Center` … `900-Archive`).
+Cevaplar profile (`onboarding.py`) yazılır, `memory/Core.md`'nin "About" bölümünü doldurur.
+İlk gün bir soruyu atladıysan her oturum başı asistana eksik bir iki alanı uygun anda sormasını
+hatırlatır; profil dolana ya da alanı reddedene kadar (`onboarding.py skip <alan>`).
 
 **Dersler ve yerel arama.** Ders tek bir Markdown dosyasıdır: olgu, neden (olay), nasıl
 uygulanır. Her mesajda yerel bir BM25 araması (model çağrısı yok, makineden dışarı bir şey
@@ -134,7 +143,7 @@ başında bu makinede ne var ne yok, öteki makinelerinde ne var görünür. Ara
 makinede kapanır. Hook ayarı tek tanım dosyasından üretilir; iki makine birbirinden kaymaz.
 
 **Doctor ve testler.** `doctor.py` sağlığı dışarıdan gözlemle ölçer: her hook'u stdin'den JSON
-vererek çalıştırır, gerçek çıktıya bakar. `test_system.py` (35 test) sistemi geçici bir kopyaya
+vererek çalıştırır, gerçek çıktıya bakar. `test_system.py` (42 test) sistemi geçici bir kopyaya
 kurup uçtan uca dener. Arka plan hataları sessiz kalmaz, sonraki oturum başında gösterilir.
 
 ## Seçmeli modüller
@@ -152,6 +161,7 @@ Kurulumda seçilir; sonra `python .claude/scripts/setup.py enable|disable <modü
 | `sync` | Oturum başında çek, sonunda commit + push; kendi özel depona. Ayrışmayı bildirir, açık şablona göndermeyi reddeder. | özel bir git deposu gerekir |
 | `workers` | Uzun okuma, sayma, sınıflama, mekanik dönüşüm [OpenCode](https://opencode.ai) ya da OpenAI uyumlu bir uç üzerinden ücretsiz modellere gider. Claude planlar, doğrular, puanlar, yazar. | metin üçüncü tarafa gider; ücretsiz kotalar sınırlı |
 | `mcp-hub` | Seyrek kullanılan MCP sunucuları tek yerel proxy'nin ([avelino/mcp](https://github.com/avelino/mcp)) arkasına geçer; ilk çağrıda açılır, boşta kapanır. | **genel ayarı değiştirir**: `~/.claude.json`, `~/.config/mcp/`, `~/.mcp-proxy/` (yedeklenir, varsayılan kuru çalıştırma, tek komutla geri alınır) |
+| `lesson-areas` | Alana özgü dersler `memory/lessons/INDEX-<alan>.md` dosyasına gider; eşleşen dosyaya (uzantı ya da `areas.json` yol deseni) dokununca o dizin oturumda bir kez gelir, `INDEX.md` ders çoğaldıkça kısa kalır. | yok |
 | `brain-web` | Hafıza, dersler, iş kaydı, karne ve sağlık için salt okunur yerel web sayfası. | `127.0.0.1:8787` açar |
 
 ## Güncelleme

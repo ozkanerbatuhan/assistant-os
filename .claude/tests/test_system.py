@@ -117,7 +117,7 @@ class TestSetup(Base):
     def test_settings_are_project_scoped(self):
         s = json.loads(self.read(".claude", "settings.local.json"))
         cmds = [h["command"] for v in s["hooks"].values() for g in v for h in g["hooks"]]
-        self.assertEqual(len(cmds), 11)
+        self.assertEqual(len(cmds), 12)
         self.assertTrue(all("$CLAUDE_PROJECT_DIR" in c for c in cmds))
         self.assertEqual(s["env"]["PYTHONUTF8"], "1")
 
@@ -528,6 +528,95 @@ class TestRepositoryHygiene(unittest.TestCase):
                                 "%s/%s" % (name, sk))
             for h in mod.get("hooks") or []:
                 self.assertTrue(os.path.exists(os.path.join(REPO, ".claude", "scripts", h["script"])), h["script"])
+
+
+class TestOnboarding(Base):
+    def test_incomplete_profile_is_reminded_until_filled(self):
+        out, _ = self.hook("hook.py", ["start"])
+        self.assertIn("[Onboarding]", out["additionalContext"])
+        self.assertIn("address_as", out["additionalContext"])
+        r = self.run_script("onboarding.py", ["set", "address_as=Sam", "tone=short and direct",
+                                              "role=hardware engineer", "current_work=a PCB", "goals=ship v2",
+                                              "devices=Windows laptop", "language=English"])
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        self.assertIn("profile complete", r.stdout.decode("utf-8"))
+        out, _ = self.hook("hook.py", ["start"])
+        self.assertNotIn("[Onboarding]", out["additionalContext"])
+        core = self.read("memory", "Core.md")
+        self.assertIn("**Role:** hardware engineer", core)
+        self.assertEqual(core.count("<!-- profile:start -->"), 1)
+
+    def test_skip_stops_the_reminder_for_that_field(self):
+        self.run_script("onboarding.py", ["skip", "goals"])
+        r = self.run_script("onboarding.py", ["missing"])
+        self.assertNotIn("goals", r.stdout.decode("utf-8").split())
+
+    def test_renaming_the_assistant_regenerates_identity(self):
+        self.run_script("onboarding.py", ["set", "assistant_name=Mentor"])
+        cfg = json.loads(self.read(".claude", "installed.json"))
+        self.assertEqual(cfg["assistant_name"], "Mentor")
+        out, _ = self.hook("hook.py", ["start"])
+        self.assertIn("Identity: Mentor", out["additionalContext"])
+        self.run_script("onboarding.py", ["set", "assistant_name=Ada"])
+
+
+class TestNumberedLayout(Base):
+    modules = "lesson-areas"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        r = cls.run_script("setup.py", ["init", "--layout", "numbered"])
+        assert r.returncode == 0, r.stdout + r.stderr
+
+    def test_numbered_folders_exist(self):
+        for name in ("100-Command-Center", "300-Projects", "500-Knowledge", "900-Archive"):
+            self.assertTrue(os.path.exists(self.path("notes", name, "README.md")), name)
+
+    def test_area_index_injected_once_per_session(self):
+        self.write("memory/lessons/areas.json", json.dumps({"areas": {
+            "hardware": {"extensions": [".kicad_pcb"], "path_pattern": "datasheet"}}}))
+        self.write("memory/lessons/INDEX-hardware.md", "# Hardware\n- [Read the stackup](x.md) — never assume it\n")
+        payload = {"session_id": SID, "tool_name": "Read",
+                   "tool_input": {"file_path": "C:\\work\\board\\main.kicad_pcb"}}
+        out, _ = self.hook("area_lessons.py", payload=payload)
+        self.assertIn("never assume it", out["additionalContext"])
+        out, _ = self.hook("area_lessons.py", payload=payload)
+        self.assertEqual(out, {})
+        out, _ = self.hook("area_lessons.py", payload={"session_id": SID, "tool_name": "Read",
+                                                        "tool_input": {"file_path": "C:/notes/todo.md"}})
+        self.assertEqual(out, {})
+
+
+class TestContextFill(Base):
+    def transcript(self, tokens, sid, extra=None):
+        p = self.path("log", "t.jsonl")
+        rows = [{"type": "user", "sessionId": sid, "message": {"content": extra or "hi"}},
+                {"type": "assistant", "sessionId": sid,
+                 "message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": tokens}}}]
+        self.write("log/t.jsonl", "\n".join(json.dumps(r) for r in rows) + "\n")
+        return p
+
+    def stop(self, path, sid=SID, active=False):
+        r = self.run_script("context_fill.py", payload={"session_id": sid, "transcript_path": path,
+                                                        "stop_hook_active": active})
+        out = r.stdout.decode("utf-8").strip()
+        return json.loads(out) if out else {}
+
+    def test_reminds_once_past_threshold_then_after_repeat(self):
+        sid = "ctx-1"
+        p = self.transcript(120000, sid)
+        self.assertEqual(self.stop(p, sid), {})
+        p = self.transcript(210000, sid)
+        self.assertEqual(self.stop(p, sid).get("decision"), "block")
+        self.assertEqual(self.stop(p, sid), {})            # same size: no second reminder
+        self.assertEqual(self.stop(p, sid, active=True), {})
+
+    def test_opt_out_message(self):
+        p = self.transcript(300000, "ctx-2", extra="quick one [no-save]")
+        self.assertEqual(self.stop(p, "ctx-2"), {})
+        p = self.transcript(300000, "ctx-3")
+        self.assertEqual(self.stop(p, "ctx-3").get("decision"), "block")
 
 
 if __name__ == "__main__":

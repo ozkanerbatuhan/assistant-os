@@ -2,6 +2,7 @@
 
   python setup.py status                     what is installed, which modules exist (JSON)
   python setup.py init --assistant NAME --user NAME [--language English] [--modules a,b,c]
+                       [--layout flat|numbered]
                        [--detach]            first install: memory skeleton, CLAUDE.md, hooks
   python setup.py enable <module> [...]      turn modules on
   python setup.py disable <module> [...]     turn modules off (their notes and logs are kept)
@@ -213,6 +214,35 @@ def apply(cfg=None):
     return {"modules": enabled_modules(cfg), "hooks": n, "skills": skills, "settings_changed": changed}
 
 
+# Optional folder layouts inside notes/. "flat" = organise freely. "numbered" = the layout the
+# original private brain grew into: a number prefix keeps the order stable in every file browser.
+LAYOUTS = {
+    "flat": [],
+    "numbered": [
+        ("100-Command-Center", "Dashboard and the overview page. Start here."),
+        ("200-Goals", "Goals, OKRs, vision, big decisions: where we are going."),
+        ("300-Projects", "One folder per project."),
+        ("500-Knowledge", "Knowledge by field (one note per topic). Research answers land here as drafts."),
+        ("600-Arsenal", "Tools, contacts, suppliers, resources."),
+        ("700-Body", "Health, training, nutrition."),
+        ("800-Mind", "Reflections, principles, loose thoughts. Fills up organically."),
+        ("900-Archive", "Finished or dead work. Moved here, never deleted."),
+    ],
+}
+
+
+def make_layout(layout):
+    made = []
+    for name, purpose in LAYOUTS.get(layout) or []:
+        readme = os.path.join(lib.NOTES_DIR, name, "README.md")
+        if not os.path.exists(readme):
+            lib.write_text(readme, "# %s\n\n%s\n\nSensitive material (finance, IDs, keys) does not go "
+                                   "here: it goes to `private/`, which is never searched or injected.\n"
+                           % (name, purpose))
+            made.append("notes/%s/README.md" % name)
+    return made
+
+
 def init(argv):
     old = lib.config()
     cfg = dict(old)
@@ -227,7 +257,11 @@ def init(argv):
         cfg["modules"] = [m.strip() for m in mods.split(",") if m.strip()]
     cfg.setdefault("installed", lib.today())
     cfg.setdefault("upstream", lib.read_json(os.path.join(lib.CLAUDE_DIR, "upstream.json")).get("repo"))
-    made = copy_skeleton(cfg)
+    layout = lib.arg(argv, "--layout", old.get("layout") or "flat")
+    if layout not in LAYOUTS:
+        raise SystemExit("unknown layout: %s (known: %s)" % (layout, ", ".join(sorted(LAYOUTS))))
+    cfg["layout"] = layout
+    made = copy_skeleton(cfg) + make_layout(layout)
     result = apply(cfg)
     result["created"] = made
     if "--detach" in argv:

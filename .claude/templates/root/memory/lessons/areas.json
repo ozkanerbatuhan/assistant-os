@@ -1,0 +1,4 @@
+{
+  "_comment": "Area lesson indexes (lesson-areas module). Each area: a file extension list and/or a regex on the forward-slash path; the first match wins, so put specific areas first. Its index file (default INDEX-<area>.md in this folder) is injected once per session when a tool touches a matching file. Example: \"hardware\": {\"title\": \"PCB, KiCad, datasheets\", \"extensions\": [\".kicad_pcb\", \".kicad_sch\"], \"path_pattern\": \"pcb|kicad|datasheet\"}",
+  "areas": {}
+}
