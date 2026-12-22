@@ -1,0 +1,82 @@
+[
+  {
+    "query": "A Python script writes a JavaScript file with a regex, but a backslash turns into a newline.",
+    "expected": "heredoc-escape-corruption"
+  },
+  {
+    "query": "Generate C# source from Python without corrupting literal \\n escape sequences.",
+    "expected": "heredoc-escape-corruption"
+  },
+  {
+    "query": "The regular expression in a generated file changes after the shell command runs.",
+    "expected": "heredoc-escape-corruption"
+  },
+  {
+    "query": "Why did my JavaScript string lose its slash when Python wrote it?",
+    "expected": "heredoc-escape-corruption"
+  },
+  {
+    "query": "Avoid double interpreting backslash escapes while creating source code from a bash heredoc.",
+    "expected": "heredoc-escape-corruption"
+  },
+  {
+    "query": "A generated C sharp file has an invalid newline inside a string literal.",
+    "expected": "heredoc-escape-corruption"
+  },
+  {
+    "query": "A repeated heredoc script corrupted the file; use the file editing tools instead.",
+    "expected": "heredoc-escape-corruption"
+  },
+  {
+    "query": "Check staged code for API credentials before committing changes.",
+    "expected": "secret-scan-before-commit"
+  },
+  {
+    "query": "A password landed in my git diff; how should the precommit guard handle it?",
+    "expected": "secret-scan-before-commit"
+  },
+  {
+    "query": "Before copying a settings file from another folder, check for access tokens.",
+    "expected": "secret-scan-before-commit"
+  },
+  {
+    "query": "A config change contains an API key; report its type without exposing the value.",
+    "expected": "secret-scan-before-commit"
+  },
+  {
+    "query": "Audit keys and passwords in staged files before a commit or copy.",
+    "expected": "secret-scan-before-commit"
+  },
+  {
+    "query": "A mirror script copied a password file into the synced folder. Prevent another push.",
+    "expected": "secret-scan-before-commit"
+  },
+  {
+    "query": "Keep credentials in private storage and do not print their values in reports.",
+    "expected": "secret-scan-before-commit"
+  },
+  {
+    "query": "Why does this USB C charger read low power? Check the cable and wattmeter together.",
+    "expected": "charger-cable-variable"
+  },
+  {
+    "query": "Record the USB-C cable and power meter when comparing charger wattage; resistance skews readings.",
+    "expected": "charger-cable-variable"
+  },
+  {
+    "query": "Before adjusting firmware settings, capture timestamped serial output to separate reboot errors from replies.",
+    "expected": "serial-log-before-settings"
+  },
+  {
+    "query": "The board restarted during a settings change; save serial logs with timestamps first.",
+    "expected": "serial-log-before-settings"
+  },
+  {
+    "query": "Verify a separate database export checksum before running the schema migration.",
+    "expected": "backup-before-schema-migration"
+  },
+  {
+    "query": "An in-place schema upgrade is risky; make and verify a separate database backup first.",
+    "expected": "backup-before-schema-migration"
+  }
+]
