@@ -255,6 +255,60 @@ class TestRecallAndLessons(Base):
         rows = self.jsonl("log", "recall", self.month(), self.machine() + ".jsonl")
         self.assertIn("heredoc-escape-corruption", rows[-1]["lessons"])
 
+    def test_synthetic_top_three_recall(self):
+        with open(os.path.join(HERE, "fixtures", "recall_cases.json"), encoding="utf-8") as f:
+            cases = json.load(f)
+
+        # These invented lessons belong only to the harness's temporary installed copy.
+        invented_lessons = {
+            "charger-cable-variable": (
+                "---\nname: charger-cable-variable\n"
+                "description: Compare charger output with the USB-C cable and wattmeter recorded because cable resistance changes readings\n---\n"
+                "A charger comparison is meaningful only when the USB-C cable and wattmeter are recorded together; a high-resistance cable can make a good charger look weak.\n"),
+            "serial-log-before-settings": (
+                "---\nname: serial-log-before-settings\n"
+                "description: Capture timestamped serial logs before changing firmware settings to separate reboot failures from command responses\n---\n"
+                "Capture the serial console with timestamps before changing firmware settings; this separates reboot errors from command responses and makes the sequence reproducible.\n"),
+            "backup-before-schema-migration": (
+                "---\nname: backup-before-schema-migration\n"
+                "description: Export and verify a separate database backup before schema migration because an in-place migration is not a backup\n---\n"
+                "Export the current database to a separate file and verify its checksum before running a schema migration; an in-place migration is not a backup.\n"),
+        }
+        for lesson_name, lesson_text in invented_lessons.items():
+            self.write("memory/lessons/" + lesson_name + ".md", lesson_text)
+
+        def hits_for(items, start):
+            hits = 0
+            for offset, case in enumerate(items):
+                out, _ = self.hook("recall.py", [], {
+                    "session_id": "recall-benchmark-%02d" % (start + offset), "prompt": case["query"]})
+                hits += case["expected"] in out.get("additionalContext", "")
+            return hits
+
+        hits = hits_for(cases, 0)
+        print("synthetic top-three recall: %d/%d" % (hits, len(cases)))
+        # The clean baseline is 19/20 through the hook; require that full 95% result.
+        self.assertGreaterEqual(hits, 19, "synthetic expected lessons should appear in at least 19/20 prompts")
+
+        expected_lesson = "heredoc-escape-corruption"
+        lesson_path = self.path("memory", "lessons", expected_lesson + ".md")
+        with open(lesson_path, encoding="utf-8") as f:
+            lesson = f.read()
+        missing_cases = [case for case in cases if case["expected"] == expected_lesson]
+        cache = self.path(".claude", ".state", "recall-index.json")
+        try:
+            os.remove(lesson_path)
+            if os.path.exists(cache):
+                os.remove(cache)
+            mutation_hits = hits_for(missing_cases, 100)
+        finally:
+            self.write("memory/lessons/" + expected_lesson + ".md", lesson)
+            if os.path.exists(cache):
+                os.remove(cache)
+        print("missing-lesson mutation recall: %d/%d" % (mutation_hits, len(missing_cases)))
+        self.assertEqual(mutation_hits, 0, "removing the expected lesson must remove its benchmark hits")
+        self.assertGreater(hits, mutation_hits, "the benchmark must detect a missing expected lesson")
+
     def test_small_talk_injects_nothing(self):
         out, _ = self.hook("recall.py", [], {"session_id": "55555555", "prompt": "ok thanks, go on please"})
         self.assertEqual(out, {})
