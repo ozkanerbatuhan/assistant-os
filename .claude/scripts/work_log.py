@@ -15,6 +15,7 @@ Records are the agent's CLAIM, not a verified fact; recap says so. A --ref must 
 folder (otherwise the record is rejected); refs to `visibility: private` notes are hidden in recap
 and counted. If the summary says "Learned: <sentence>" and no ref points at a lesson or note, it warns.
 """
+import argparse
 import datetime as dt
 import hashlib
 import os
@@ -97,11 +98,34 @@ def add(argv):
     return 0
 
 
-def _date(s, end=False):
-    if "T" in s:
-        return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
-    d = dt.datetime.fromisoformat(s).astimezone()
-    return d.replace(hour=23, minute=59, second=59) if end else d
+def _timestamp(value, end=False):
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"  # Python 3.8 does not accept Z.
+    when = dt.datetime.fromisoformat(value)
+    if end and len(value) == 10:  # Resolve the local offset at the end of that day.
+        when = when.replace(hour=23, minute=59, second=59, microsecond=999999)
+    return when.astimezone() if when.tzinfo is None else when
+
+
+def _date(value, end=False):
+    try:
+        return _timestamp(value, end=end)
+    except (ValueError, OverflowError, OSError) as exc:
+        raise argparse.ArgumentTypeError(
+            "expected an ISO date (YYYY-MM-DD) or timestamp (YYYY-MM-DDTHH:MM)"
+        ) from exc
+
+
+def _integer(value):
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected an integer") from exc
+
+
+class _RecapParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
 
 
 def records():
@@ -117,8 +141,8 @@ def records():
             text = lib.read_text(p, "")
             meta, body = lib.frontmatter(text)
             try:
-                when = dt.datetime.fromisoformat(meta.get("created", ""))
-            except ValueError:
+                when = _timestamp(meta.get("created", ""))
+            except (ValueError, OverflowError, OSError):
                 continue
             out.append((when, meta, body.strip(), p))
     out.sort(key=lambda x: x[0], reverse=True)
@@ -137,15 +161,26 @@ def is_private(rel):
 
 
 def recap(argv):
-    days, since, until = _arg(argv, "--days"), _arg(argv, "--since"), _arg(argv, "--until")
-    limit = int(_arg(argv, "--limit") or 30)
-    if days and (since or until):
-        print("--days cannot be combined with --since/--until")
+    parser = _RecapParser(prog="work_log.py recap", allow_abbrev=False)
+    parser.add_argument("--days", type=_integer)
+    parser.add_argument("--since", type=_date)
+    parser.add_argument("--until", type=lambda value: _date(value, end=True))
+    parser.add_argument("--limit", type=_integer, default=30)
+    try:
+        args = parser.parse_args(argv)
+        if args.days is not None and (args.since is not None or args.until is not None):
+            parser.error("--days cannot be combined with --since/--until")
+        now = dt.datetime.now().astimezone()
+        low, high = args.since, args.until or now
+        if low is None and args.until is None:
+            try:
+                low = now - dt.timedelta(days=7 if args.days is None else args.days)
+            except OverflowError:
+                parser.error("--days is outside the supported date range")
+    except ValueError as exc:
+        print("work_log.py recap: %s" % exc, file=sys.stderr)
         return 1
-    now = dt.datetime.now().astimezone()
-    low = _date(since) if since else (now - dt.timedelta(days=int(days or 7)) if not until else None)
-    high = _date(until, end=True) if until else now
-    chosen = [k for k in records() if (low is None or k[0] >= low) and k[0] <= high][:limit]
+    chosen = [k for k in records() if (low is None or k[0] >= low) and k[0] <= high][:args.limit]
     if not chosen:
         print("No records in this range.")
         return 0

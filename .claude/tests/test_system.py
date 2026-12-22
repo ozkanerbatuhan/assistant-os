@@ -433,6 +433,34 @@ class TestWorkAndArchive(Base):
         self.assertEqual(r.returncode, 0)
         self.assertIn("Shipped it", self.run_script("work_log.py", ["recap", "--days", "1"]).stdout.decode("utf-8"))
 
+    def test_work_log_recap_reports_invalid_arguments(self):
+        for args, expected in [
+            (["--since", "1 December"], "ISO"),
+            (["--days", "x"], "integer"),
+            (["--until", "yesterday"], "ISO"),
+            (["--limit", "x"], "integer"),
+            (["--since"], "expected"),
+        ]:
+            with self.subTest(args=args):
+                r = self.run_script("work_log.py", ["recap"] + args)
+                error = r.stderr.decode("utf-8")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(args[0], error)
+                self.assertIn(expected, error)
+                self.assertEqual(len(error.strip().splitlines()), 1, error)
+
+    def test_work_log_recap_treats_naive_dates_as_local(self):
+        self.write("log/work/2000-01/naive.md",
+                   "---\ncreated: 2000-01-02T10:00:00\n---\n\nManual local record\n")
+        self.write("log/work/1999-12/aware.md",
+                   "---\ncreated: 1999-12-31T02:00:00+00:00\n---\n\nEarlier aware record\n")
+        r = self.run_script("work_log.py", ["recap", "--since", "2000-01-02T09:59",
+                                           "--until", "2000-01-02T10:01"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout.decode("utf-8")
+        self.assertIn("Manual local record", out)
+        self.assertNotIn("Earlier aware record", out)
+
     def test_archive_moves_old_sections_and_collects_decisions(self):
         head = self.read("memory", "Last-Session.md").split("## [A]")[0]
         secs = []

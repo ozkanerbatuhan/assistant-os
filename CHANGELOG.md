@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Work log:** Recap reports invalid arguments without a traceback and interprets unzoned
+  timestamps as local time in both arguments and stored records.
+
 ## v0.2.2
 
 - **Guard, secret scan:** `git commit -am` and `git add ... && git commit` in one command are now
