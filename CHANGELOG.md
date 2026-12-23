@@ -9,9 +9,6 @@
 - **Fewer permission questions:** setup asks whether the assistant may save to `memory/` without a question
   each time (`setup.py allow-memory`, `allow-memory off`). Nothing changes unless you say yes.
 - **MCP hub:** `move --port` says "start" and not "restart" when the proxy on the old port is not ours.
-
-## Unreleased
-
 - **Guard, recursive delete:** `rm -r`, `rm -r -f`, `rm --recursive` and `find ... -delete` now ask
   too. Folders such as `dist` or `node_modules` pass only when every target is one of them.
   An update keeps your own guards, so on an existing install replace the `pattern` line of
