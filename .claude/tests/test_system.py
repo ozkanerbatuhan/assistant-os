@@ -1306,6 +1306,18 @@ class TestMcpHub(Base):
         self.assertEqual(self.get(".claude.json"),
                          {"mcpServers": {"one": {"command": "x"}, "two": {"command": "y"}}, "keep": 1})
 
+    def test_move_says_restart_only_when_our_own_proxy_runs(self):
+        foreign = self.serve(b'{"backends_configured": 3}')      # a proxy, but not started from our folder
+        self.assertEqual(self.hub("move", "one", "--port", foreign, "--apply")[0], 0)
+        rc, out = self.hub("move", "--port", "18998", "--apply")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("`mcp_hub.py start`", out)
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import mcp_hub; mcp_hub.proxy_pids = lambda: [7]; "
+                "sys.exit(mcp_hub.main(['move', '--port', '18997', '--apply']))")
+        r = subprocess.run([PY, "-c", code, self.path(".claude", "scripts")], cwd=self.root, capture_output=True,
+                           env=dict(self.env(), HOME=self.home, USERPROFILE=self.home), timeout=60)
+        self.assertIn(b"`mcp_hub.py restart`", r.stdout, r.stderr)
+
     def test_port_used_by_another_program_is_not_taken_for_the_proxy(self):
         port = self.serve(b"<html>I am a media server</html>")
         self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)

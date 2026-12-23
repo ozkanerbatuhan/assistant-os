@@ -208,7 +208,7 @@ def move(names, apply, port=None):
         print("(dry run - add --apply)")
         return 0
     where = "127.0.0.1:%s" % port if port else addr()
-    was_running = running()
+    ours = proxy_pids()      # somebody else's proxy on the old port is not ours to restart
     b = backup(CLAUDE_JSON)
     backup(SERVERS)
     servers = lib.read_json(SERVERS)
@@ -228,7 +228,7 @@ def move(names, apply, port=None):
     with open(CLAUDE_JSON, "w", encoding="utf-8") as f:
         json.dump(cj, f, indent=2, ensure_ascii=False)
     print("done. backup of ~/.claude.json: %s\nNext: `mcp_hub.py %s`, then restart Claude Code."
-          % (b, "restart" if was_running else "start"))
+          % (b, "restart" if ours else "start"))
     if port and os.path.exists(autostart_target()):
         print("The login entry still names the old port: `mcp_hub.py autostart --apply` rewrites it.")
     return 0

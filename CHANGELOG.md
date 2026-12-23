@@ -8,6 +8,7 @@
   minutes on a busy Windows laptop).
 - **Fewer permission questions:** setup asks whether the assistant may save to `memory/` without a question
   each time (`setup.py allow-memory`, `allow-memory off`). Nothing changes unless you say yes.
+- **MCP hub:** `move --port` says "start" and not "restart" when the proxy on the old port is not ours.
 
 ## Unreleased
 
