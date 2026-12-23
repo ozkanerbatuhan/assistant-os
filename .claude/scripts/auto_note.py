@@ -59,23 +59,29 @@ def sections(text):
 
 
 def wrote_memory(transcript):
-    """Did THIS session write Last-Session.md with Edit/Write (from its own transcript)?
+    """Did THIS session write Last-Session.md (from its own transcript)? With Edit/Write, or with a
+    shell command that carries the heading of a section now in the file.
     The file's mtime is not enough: a parallel session may have written it."""
+    heads = [h for h in re.findall(r"(?m)^## \[[^\n]+", lib.read_text(path(), "")) if not h.startswith("## [auto")]
     try:
         f = open(transcript, encoding="utf-8", errors="replace")
     except OSError:
         return False
     with f:
         for line in f:
-            if "Last-Session" not in line or '"tool_use"' not in line:
+            if '"tool_use"' not in line:
                 continue
             try:
                 d = json.loads(line)
             except ValueError:
                 continue
             for c in (d.get("message") or {}).get("content") or []:
-                if (isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") in ("Edit", "Write")
-                        and "Last-Session" in str((c.get("input") or {}).get("file_path"))):
+                if not isinstance(c, dict) or c.get("type") != "tool_use":
+                    continue
+                given = c.get("input") or {}
+                if c.get("name") in ("Edit", "Write") and "Last-Session" in str(given.get("file_path")):
+                    return True
+                if c.get("name") in ("Bash", "PowerShell") and any(h in str(given.get("command")) for h in heads):
                     return True
     return False
 

@@ -10,6 +10,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -277,6 +278,41 @@ class TestSessionHooks(Base):
         self.assertEqual([r for r in rows if r["session"].startswith("0a1b2c3d")][-1]["memory"], "auto")
         r = self.run_script("auto_note.py", ["clear", "--session", sid])
         self.assertNotIn("[auto·0a1b2c3d]", self.read("memory", "Last-Session.md"))
+
+    def end_with_transcript(self, sid, tool, tool_input, started=True, memory=None):
+        """One session with a work record and one tool call; -> what its log line says about memory."""
+        self.write("t-%s.jsonl" % sid[:8], json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "name": tool, "input": tool_input}]}}) + "\n")
+        p = {"session_id": sid, "transcript_path": self.path("t-%s.jsonl" % sid[:8])}
+        if started:
+            self.hook("hook.py", ["start"], p)
+            if memory:                                # written while the session runs
+                self.write("memory/Last-Session.md", memory)
+            self.run_script("work_log.py", ["add", "--summary", "A piece of work", "--ref", "memory/Core.md"],
+                            env=dict(self.env(), CLAUDE_CODE_SESSION_ID=sid))
+        self.hook("hook.py", ["prompt"], p)
+        self.hook("hook.py", ["end"], p)
+        rows = self.jsonl("log", "sessions", self.month(), self.machine() + ".jsonl")
+        return [r for r in rows if r["session"] == sid][-1]["memory"]
+
+    def test_session_closed_from_the_shell_gets_no_automatic_note(self):
+        head = "## [M] 2026-01-02 \u00b7 laptop: closed by a script"
+        old = self.read("memory", "Last-Session.md")
+        new = old.replace("## [A]", head + "\n\n- done\n\n## [A]", 1)
+        try:
+            closed = "python - <<'EOF'\nsec = %r\nEOF" % head
+            self.assertEqual(self.end_with_transcript("ab000001-1", "Bash", {"command": closed}, memory=new),
+                             "written")
+            self.assertNotIn("[auto\u00b7ab000001]", self.read("memory", "Last-Session.md"))
+            self.assertEqual(self.end_with_transcript("ab000002-1", "Bash", {"command": "cat memory/Last-Session.md"}),
+                             "auto")                      # reading it is not closing the session
+        finally:
+            self.write("memory/Last-Session.md", old)
+
+    def test_setup_session_counts_as_one_that_wrote_its_memory(self):
+        edit = {"file_path": self.path("memory", "Last-Session.md")}
+        self.assertEqual(self.end_with_transcript("ab000003-1", "Edit", edit, started=False), "written")
+        self.assertEqual(self.end_with_transcript("ab000004-1", "Read", edit, started=False), "none")
 
     def test_after_compaction_the_session_gets_its_own_records_back(self):
         def add(sid, text, *ref):

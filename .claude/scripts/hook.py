@@ -224,6 +224,11 @@ def end():
         modified = bool(started) and os.path.getmtime(last) > started
     except OSError:
         pass
+    if not started:      # the setup session: it began before there were hooks, so there is no start time
+        def written():
+            import auto_note
+            return auto_note.wrote_memory(transcript)
+        modified = bool(optional("auto-note", written))
     auto = False
     if started:
         # automatic handover note: if this session did not write Last-Session, build one from the work records

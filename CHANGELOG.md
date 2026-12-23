@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Session close:** a session closed with a shell command no longer gets an "ended without being closed"
+  note on top of its own section, and the setup session is no longer counted as one that left no memory.
+
+## Unreleased
+
 - **Guard, recursive delete:** `rm -r`, `rm -r -f`, `rm --recursive` and `find ... -delete` now ask
   too. Folders such as `dist` or `node_modules` pass only when every target is one of them.
   An update keeps your own guards, so on an existing install replace the `pattern` line of
