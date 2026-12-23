@@ -49,6 +49,7 @@ Your own hooks: `.claude/hooks.local.json` (same format as `hooks.json`), then
 `PY .claude/scripts/setup.py apply`. Your own tools to probe: `.claude/tools.json`.
 
 ## Also useful
-- `PY .claude/tests/test_system.py` — the test suite (runs in a temporary copy, touches nothing here).
+- `PY .claude/tests/test_system.py` — the test suite, for changing assistant-os itself (runs in a
+  temporary copy, touches nothing here, can take minutes).
 - `PY .claude/scripts/lesson_tracker.py report` — lessons that recur, mislead or never help.
 - `PY .claude/scripts/scorecard.py` — outcome metrics with what to do about each red line.

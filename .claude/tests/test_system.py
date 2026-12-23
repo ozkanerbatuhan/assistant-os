@@ -191,6 +191,14 @@ class TestSetup(Base):
         self.assertNotEqual(git("push").returncode, 0)
         self.assertEqual(git("--git-dir", template, "rev-parse", "main").stdout, before)
 
+    def test_a_new_user_is_not_kept_waiting_by_the_test_suite(self):
+        for f in (".claude/skills/setup/SKILL.md", ".claude/modules/core/skills/setup/SKILL.md", "README.md",
+                  "README.tr.md"):
+            with open(os.path.join(REPO, f), encoding="utf-8") as fh:
+                blocks = re.findall(r"(?ms)^```\w*\n(.*?)^```", fh.read())
+            self.assertFalse([b for b in blocks if "tests/test_system.py" in b], f)
+            self.assertTrue([b for b in blocks if "scripts/doctor.py" in b], f)
+
     def test_doctor_is_green(self):
         r = self.run_script("doctor.py")
         out = r.stdout.decode("utf-8")

@@ -4,6 +4,8 @@
 
 - **Session close:** a session closed with a shell command no longer gets an "ended without being closed"
   note on top of its own section, and the setup session is no longer counted as one that left no memory.
+- **Setup** checks the installation with `doctor.py` (seconds) instead of the test suite (over four silent
+  minutes on a busy Windows laptop).
 
 ## Unreleased
 

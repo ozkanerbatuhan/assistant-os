@@ -84,12 +84,10 @@ Those additions go where the brief says; this skill's folder-only rule covers as
 
 ## 5. Verify — in the caller's conditions, not by trusting the installer
 ```
-PY .claude/tests/test_system.py              # all green
-PY .claude/scripts/machine.py check          # "machine: healthy"
-echo {} | PY .claude/scripts/hook.py start   # JSON with additionalContext
-PY .claude/scripts/guard.py test --tool Bash --command "git push --force origin main"   # "ask"
+PY .claude/scripts/doctor.py                 # runs the hooks the way Claude Code does; "0 FAIL"
 ```
-If any of these fails, show the output and fix it before saying setup is done.
+It takes a few seconds. If a line says FAIL, show it and fix it before saying setup is done. Do not run
+the test suite here: it is for changing assistant-os itself and can keep the user waiting for minutes.
 
 ## 6. Reconfigure (already installed)
 ```

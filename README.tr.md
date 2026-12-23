@@ -51,7 +51,7 @@ Elle kurmak istersen:
 git clone https://github.com/ozkanerbatuhan/assistant-os brain && cd brain
 python .claude/scripts/setup.py init --assistant "Ada" --user "Sam" --language Turkish \
     --modules project-cards,scorecard,decisions,inbox,weekly-review --detach
-python .claude/tests/test_system.py
+python .claude/scripts/doctor.py
 ```
 
 Türkçe kullanacaksan `.claude/installed.json` içine `"recall": {"stem": 4}` ekle: arama kelimeleri

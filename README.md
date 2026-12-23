@@ -58,7 +58,7 @@ By hand, if you prefer:
 git clone https://github.com/ozkanerbatuhan/assistant-os brain && cd brain
 python .claude/scripts/setup.py init --assistant "Ada" --user "Sam" --language English \
     --modules project-cards,scorecard,decisions,inbox,weekly-review --detach
-python .claude/tests/test_system.py
+python .claude/scripts/doctor.py
 ```
 
 ### It works only in that folder
