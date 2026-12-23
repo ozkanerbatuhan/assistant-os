@@ -61,6 +61,10 @@ python .claude/scripts/setup.py init --assistant "Ada" --user "Sam" --language E
 python .claude/scripts/doctor.py
 ```
 
+Claude Code asks before every file edit, also when the assistant saves a note. To let it write to
+`memory/` in this folder without asking, run `python .claude/scripts/setup.py allow-memory` (`off` undoes
+it). Setup asks you about this; everything else keeps asking.
+
 ### It works only in that folder
 
 Hooks are registered in `.claude/settings.local.json`, which Claude Code loads only when it is

@@ -199,6 +199,27 @@ class TestSetup(Base):
             self.assertFalse([b for b in blocks if "tests/test_system.py" in b], f)
             self.assertTrue([b for b in blocks if "scripts/doctor.py" in b], f)
 
+    def test_memory_is_saved_without_asking_only_after_consent(self):
+        def settings():
+            return json.loads(self.read(".claude", "settings.local.json"))
+        before = settings()
+        self.assertNotIn("permissions", before)                  # never by itself
+        self.write(".claude/settings.local.json", json.dumps(dict(before, permissions={"allow": ["Bash(ls *)"],
+                                                                                       "deny": ["WebFetch"]})))
+        for _ in range(2):                                       # twice: no double entries
+            self.assertEqual(self.run_script("setup.py", ["allow-memory"]).returncode, 0)
+        allow = settings()["permissions"]["allow"]
+        self.assertEqual(allow[:2], ["Bash(ls *)", "Edit(/memory/**)"])
+        self.assertRegex(allow[2], r"^Bash\(python3? \.claude/scripts/work_log\.py add \*\)$")
+        self.assertEqual(len(allow), 3)
+        self.run_script("setup.py", ["apply"])                   # an update keeps the choice
+        self.assertEqual(settings()["permissions"]["allow"], allow)
+        self.assertIn(" 0 FAIL", self.run_script("doctor.py").stdout.decode("utf-8"))
+        self.assertEqual(self.run_script("setup.py", ["allow-memory", "off"]).returncode, 0)
+        self.assertEqual(settings()["permissions"], {"allow": ["Bash(ls *)"], "deny": ["WebFetch"]})
+        self.assertEqual(settings()["hooks"], before["hooks"])
+        self.write(".claude/settings.local.json", json.dumps(before))
+
     def test_doctor_is_green(self):
         r = self.run_script("doctor.py")
         out = r.stdout.decode("utf-8")

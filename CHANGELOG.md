@@ -6,6 +6,8 @@
   note on top of its own section, and the setup session is no longer counted as one that left no memory.
 - **Setup** checks the installation with `doctor.py` (seconds) instead of the test suite (over four silent
   minutes on a busy Windows laptop).
+- **Fewer permission questions:** setup asks whether the assistant may save to `memory/` without a question
+  each time (`setup.py allow-memory`, `allow-memory off`). Nothing changes unless you say yes.
 
 ## Unreleased
 

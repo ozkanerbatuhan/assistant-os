@@ -6,6 +6,7 @@
                        [--detach]            first install: memory skeleton, CLAUDE.md, hooks
   python setup.py enable <module> [...]      turn modules on
   python setup.py disable <module> [...]     turn modules off (their notes and logs are kept)
+  python setup.py allow-memory [off]         save to memory/ without a permission question each time
   python setup.py apply                      regenerate hooks.json, skills and settings from
                                              installed.json (safe to re-run; update.py calls it)
 
@@ -357,6 +358,23 @@ def toggle(names, on):
     return apply(cfg)
 
 
+def allow_memory(on=True):
+    """Claude Code asks before every file edit, so each saved note would be a question. With the user's
+    consent two rules go into this folder's settings: edits under memory/ and adding a work record.
+    Everything else still asks."""
+    raw = lib.read_text(machine.SETTINGS, "")
+    try:
+        s = json.loads(raw) if raw else {}
+    except ValueError:
+        raise SystemExit("settings.local.json is not valid JSON; fix or remove it")
+    py = machine.current().get("python") or machine.python_cmd()
+    rules = ["Edit(/memory/**)", "Bash(%s .claude/scripts/work_log.py add *)" % py]
+    allow = [r for r in (s.get("permissions") or {}).get("allow") or [] if r not in rules]
+    s["permissions"] = dict(s.get("permissions") or {}, allow=allow + (rules if on else []))
+    lib.write_json(machine.SETTINGS, s)
+    return {"memory_saves_without_asking": on, "rules": rules}
+
+
 def main(argv):
     cmd = argv[0] if argv else "status"
     if cmd == "status":
@@ -367,6 +385,10 @@ def main(argv):
         out = apply()
     elif cmd in ("enable", "disable"):
         out = toggle(argv[1:], cmd == "enable")
+    elif cmd == "allow-memory":
+        if not lib.config():
+            raise SystemExit("not installed yet: run `setup.py init` first")
+        out = allow_memory("off" not in argv[1:])
     else:
         print(__doc__)
         return 1

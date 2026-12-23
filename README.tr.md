@@ -57,6 +57,10 @@ python .claude/scripts/doctor.py
 Türkçe kullanacaksan `.claude/installed.json` içine `"recall": {"stem": 4}` ekle: arama kelimeleri
 4 harfe keser, ekli dillerde isabeti artırır (Türkçe mesajlarda ölçüldü: 4 harf %48, kesmeden %37).
 
+Claude Code her dosya değişikliğinden önce sorar, asistan not kaydederken de. Bu klasördeki `memory/`
+içine sormadan yazmasını istersen: `python .claude/scripts/setup.py allow-memory` (`off` geri alır). Kurulum
+bunu sana sorar; geri kalan her şey sormaya devam eder.
+
 ### Yalnız o klasörde çalışır
 
 Hook'lar `.claude/settings.local.json` dosyasına yazılır; Claude Code bu dosyayı yalnız o
