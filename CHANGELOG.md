@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.5
 
 - **Session close:** a session closed with a shell command no longer gets an "ended without being closed"
   note on top of its own section, and the setup session is no longer counted as one that left no memory.
