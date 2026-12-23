@@ -380,6 +380,23 @@ class TestSessionHooks(Base):
         self.assertEqual(r.returncode, 0)
 
 
+class TestMemoryAudit(Base):
+    def test_distinguishes_orphan_from_missing_description(self):
+        for slug in ("valid-note", "no-description", "unlisted-note"):
+            description = "" if slug == "no-description" else f"description: {slug}\n"
+            self.write(f"memory/lessons/{slug}.md",
+                       f"---\nname: {slug}\n{description}metadata:\n  type: reference\n---\n{slug}\n")
+        self.write("memory/lessons/INDEX.md",
+                   self.read("memory", "lessons", "INDEX.md") +
+                   "\n[Valid](valid-note.md)\n[Incomplete](no-description.md)\n")
+
+        result = self.run_script("memory_audit.py", ["--threshold", "1.1"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = result.stdout.decode("utf-8")
+        findings = [line for line in report.splitlines() if line.startswith("- ") and line != "- none"]
+        self.assertEqual(findings, ["- unlisted-note", "- no-description: missing field description"])
+
+
 class TestRecallAndLessons(Base):
     def test_recall_injects_once_per_session_and_logs(self):
         p = {"session_id": "44444444-eeee",
