@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.6
+
+- **Brain web:** render numbered Markdown lists and pipe tables in memory pages.
+
 ## v0.2.5
 
 - **Session close:** a session closed with a shell command no longer gets an "ended without being closed"
