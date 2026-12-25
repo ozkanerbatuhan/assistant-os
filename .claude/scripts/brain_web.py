@@ -53,11 +53,59 @@ def _pipe_cells(line):
     if "|" not in line:
         return None
     line = line.strip()
-    if line.startswith("|"):
-        line = line[1:]
-    if line.endswith("|"):
-        line = line[:-1]
-    return [cell.strip() for cell in line.split("|")]
+    cells, cell_start, i = [], 0, 0
+    code_ticks = 0
+    found_pipe = False
+    while i < len(line):
+        if line[i] == "`":
+            run_end = i + 1
+            while run_end < len(line) and line[run_end] == "`":
+                run_end += 1
+            run_length = run_end - i
+            if code_ticks:
+                if run_length == code_ticks:
+                    code_ticks = 0
+            else:
+                closing = run_end
+                while closing < len(line):
+                    if line[closing] != "`":
+                        closing += 1
+                        continue
+                    close_end = closing + 1
+                    while close_end < len(line) and line[close_end] == "`":
+                        close_end += 1
+                    if close_end - closing == run_length:
+                        code_ticks = run_length
+                        break
+                    closing = close_end
+            i = run_end
+            continue
+        if code_ticks:
+            i += 1
+            continue
+        if line.startswith("[[", i):
+            close = line.find("]]", i + 2)
+            if close >= 0:
+                i = close + 2
+                continue
+        if line[i] == "|":
+            slashes = i - 1
+            while slashes >= 0 and line[slashes] == "\\":
+                slashes -= 1
+            if (i - slashes - 1) % 2 == 0:
+                cells.append(line[cell_start:i].strip())
+                cell_start = i + 1
+                found_pipe = True
+        i += 1
+
+    if not found_pipe:
+        return None
+    cells.append(line[cell_start:].strip())
+    if line.startswith("|") and cells and not cells[0]:
+        cells.pop(0)
+    if len(cells) > 1 and line.endswith("|") and not cells[-1]:
+        cells.pop()
+    return cells
 
 
 def _table_delimiter(line, column_count):
@@ -109,7 +157,11 @@ def md(text):
             if rows:
                 body = []
                 for cells in rows:
-                    cells = (cells + [""] * len(header))[:len(header)]
+                    if len(cells) > len(header):
+                        cells = (cells[:len(header) - 1] +
+                                 [" | ".join(cells[len(header) - 1:])])
+                    else:
+                        cells = cells + [""] * (len(header) - len(cells))
                     body.append("<tr>%s</tr>" % "".join("<td>%s</td>" % inline(cell) for cell in cells))
                 out.append("<tbody>%s</tbody>" % "".join(body))
             out.append("</table>")
