@@ -49,37 +49,143 @@ def inline(s):
     return s
 
 
+def _pipe_cells(line):
+    if "|" not in line:
+        return None
+    line = line.strip()
+    cells, cell_start, i = [], 0, 0
+    code_ticks = 0
+    found_pipe = False
+    while i < len(line):
+        if line[i] == "`":
+            run_end = i + 1
+            while run_end < len(line) and line[run_end] == "`":
+                run_end += 1
+            run_length = run_end - i
+            if code_ticks:
+                if run_length == code_ticks:
+                    code_ticks = 0
+            else:
+                closing = run_end
+                while closing < len(line):
+                    if line[closing] != "`":
+                        closing += 1
+                        continue
+                    close_end = closing + 1
+                    while close_end < len(line) and line[close_end] == "`":
+                        close_end += 1
+                    if close_end - closing == run_length:
+                        code_ticks = run_length
+                        break
+                    closing = close_end
+            i = run_end
+            continue
+        if code_ticks:
+            i += 1
+            continue
+        if line.startswith("[[", i):
+            close = line.find("]]", i + 2)
+            if close >= 0:
+                i = close + 2
+                continue
+        if line[i] == "|":
+            slashes = i - 1
+            while slashes >= 0 and line[slashes] == "\\":
+                slashes -= 1
+            if (i - slashes - 1) % 2 == 0:
+                cells.append(line[cell_start:i].strip())
+                cell_start = i + 1
+                found_pipe = True
+        i += 1
+
+    if not found_pipe:
+        return None
+    cells.append(line[cell_start:].strip())
+    if line.startswith("|") and cells and not cells[0]:
+        cells.pop(0)
+    if len(cells) > 1 and line.endswith("|") and not cells[-1]:
+        cells.pop()
+    return cells
+
+
+def _table_delimiter(line, column_count):
+    cells = _pipe_cells(line)
+    return (cells is not None and len(cells) == column_count and
+            all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells))
+
+
 def md(text):
-    """Small Markdown subset: headings, lists, quotes, fenced code, paragraphs."""
+    """Small Markdown subset: headings, lists, tables, quotes, fenced code, paragraphs."""
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
-    out, in_code, in_list = [], False, False
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    out, in_code, list_tag = [], False, None
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         if line.strip().startswith("```"):
             out.append("</code></pre>" if in_code else "<pre><code>")
             in_code = not in_code
+            i += 1
             continue
         if in_code:
             out.append(html.escape(line))
+            i += 1
             continue
-        is_item = re.match(r"^\s*[-*]\s+", line)
-        if in_list and not is_item:
-            out.append("</ul>")
-            in_list = False
+
+        bullet = re.match(r"^\s*[-*]\s+", line)
+        numbered = re.match(r"^\s*\d+[.)]\s+", line)
+        list_item = ("ul", bullet) if bullet else (("ol", numbered) if numbered else None)
+        item_tag = list_item[0] if list_item else None
+        if list_tag and item_tag != list_tag:
+            out.append("</%s>" % list_tag)
+            list_tag = None
+
+        header = _pipe_cells(line) if not list_item else None
+        if (header is not None and i + 1 < len(lines) and
+                _table_delimiter(lines[i + 1], len(header))):
+            rows = []
+            row_index = i + 2
+            while row_index < len(lines):
+                cells = _pipe_cells(lines[row_index])
+                if cells is None:
+                    break
+                rows.append(cells)
+                row_index += 1
+
+            head = "".join("<th>%s</th>" % inline(cell) for cell in header)
+            out.append("<table><thead><tr>%s</tr></thead>" % head)
+            if rows:
+                body = []
+                for cells in rows:
+                    if len(cells) > len(header):
+                        cells = (cells[:len(header) - 1] +
+                                 [" | ".join(cells[len(header) - 1:])])
+                    else:
+                        cells = cells + [""] * (len(header) - len(cells))
+                    body.append("<tr>%s</tr>" % "".join("<td>%s</td>" % inline(cell) for cell in cells))
+                out.append("<tbody>%s</tbody>" % "".join(body))
+            out.append("</table>")
+            i = row_index
+            continue
+
         h = re.match(r"^(#{1,4})\s+(.*)", line)
         if h:
             n = min(4, len(h.group(1)) + 1)
             out.append("<h%d>%s</h%d>" % (n, inline(h.group(2)), n))
-        elif is_item:
-            if not in_list:
-                out.append("<ul>")
-                in_list = True
-            out.append("<li>%s</li>" % inline(line[is_item.end():]))
+        elif list_item:
+            tag, match = list_item
+            if list_tag != tag:
+                out.append("<%s>" % tag)
+                list_tag = tag
+            out.append("<li>%s</li>" % inline(line[match.end():]))
         elif line.startswith(">"):
             out.append("<blockquote>%s</blockquote>" % inline(line.lstrip("> ")))
         elif line.strip():
             out.append("<p>%s</p>" % inline(line))
-    if in_list:
-        out.append("</ul>")
+        i += 1
+
+    if list_tag:
+        out.append("</%s>" % list_tag)
     if in_code:
         out.append("</code></pre>")
     return "\n".join(out)

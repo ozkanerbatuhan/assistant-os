@@ -926,6 +926,74 @@ class TestBrainWeb(Base):
         finally:
             c.close()
 
+    def test_markdown_numbered_lists_and_tables(self):
+        self.write("memory/Last-Session.md", "## Markdown\n"
+                   "1. Dot item\n2) Paren item\n- Bullet item\n\n"
+                   "| Item | Note |\n| --- | --- |\n"
+                   "| alpha | plain <b>HTML</b> and **bold Markdown** |\n")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        proc = subprocess.Popen([PY, self.path(".claude", "scripts", "brain_web.py"), "serve", "--port", str(port)],
+                                cwd=self.root, env=self.env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                try:
+                    self.get(port, "127.0.0.1", "/ping")
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            status, body = self.get(port, "127.0.0.1", "/?tab=bridge")
+            body = body.decode("utf-8")
+            self.assertEqual(status, 200)
+            self.assertRegex(body, r"<ol>\s*<li>Dot item</li>\s*<li>Paren item</li>\s*</ol>")
+            self.assertRegex(body, r"<ul>\s*<li>Bullet item</li>\s*</ul>")
+            self.assertRegex(body, r"<table><thead><tr><th>Item</th><th>Note</th></tr></thead>\s*"
+                             r"<tbody><tr><td>alpha</td><td>plain &lt;b&gt;HTML&lt;/b&gt; and "
+                             r"<b>bold Markdown</b></td></tr></tbody>\s*</table>")
+            self.assertNotIn("| --- | --- |", body)
+        finally:
+            proc.terminate()
+            proc.wait(10)
+
+    def test_markdown_table_cells_with_pipes_and_overflow(self):
+        self.write("memory/Last-Session.md", "## Table pipes\n"
+                   "| Name | Count |\n| --- | --- |\n"
+                   "| [[note\\|Alias]] | 1 |\n"
+                   "| `a|b` | 1 |\n"
+                   "| a \\| b | 1 |\n"
+                   "| [[note|Alias]] | 1 |\n"
+                   "| ``a|`b`` | 1 |\n"
+                   "| `unclosed | 1 |\n"
+                   "| [[unclosed | 1 |\n"
+                   "| first | second | third & <fourth> |\n")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        proc = subprocess.Popen([PY, self.path(".claude", "scripts", "brain_web.py"), "serve", "--port", str(port)],
+                                cwd=self.root, env=self.env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                try:
+                    self.get(port, "127.0.0.1", "/ping")
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            status, body = self.get(port, "127.0.0.1", "/?tab=bridge")
+            body = body.decode("utf-8")
+            self.assertEqual(status, 200)
+            self.assertIn("<tr><td><i>Alias</i></td><td>1</td></tr>", body)
+            self.assertEqual(body.count("<tr><td><i>Alias</i></td><td>1</td></tr>"), 2)
+            self.assertIn("<tr><td><code>a|b</code></td><td>1</td></tr>", body)
+            self.assertIn("<tr><td>a \\| b</td><td>1</td></tr>", body)
+            self.assertIn("<tr><td>`<code>a|</code>b``</td><td>1</td></tr>", body)
+            self.assertIn("<tr><td>`unclosed</td><td>1</td></tr>", body)
+            self.assertIn("<tr><td>[[unclosed</td><td>1</td></tr>", body)
+            self.assertIn("<tr><td>first</td><td>second | third &amp; &lt;fourth&gt;</td></tr>", body)
+        finally:
+            proc.terminate()
+            proc.wait(10)
+
     def test_answers_only_to_local_host_names(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
