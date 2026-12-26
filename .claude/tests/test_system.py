@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -1012,6 +1013,18 @@ class TestRepositoryHygiene(unittest.TestCase):
                     if lib.has_secret(fh.read()):
                         bad.append(os.path.relpath(os.path.join(base, f), REPO))
         self.assertEqual(bad, [])
+
+    def test_python_files_use_python38_grammar(self):
+        root = Path(REPO)
+        for path in sorted((root / ".claude").rglob("*.py")):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(root).as_posix()
+            with self.subTest(path=relative):
+                try:
+                    ast.parse(path.read_bytes(), filename=relative, feature_version=(3, 8))
+                except SyntaxError as exc:
+                    self.fail(f"{relative}:{exc.lineno}: {exc.msg}")
 
     @staticmethod
     def calls_without_window_flag(name, source):
