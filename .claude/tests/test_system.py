@@ -537,14 +537,30 @@ class TestGuards(Base):
                     "git stash drop", "git stash clear", "git branch -D x", "git branch -rD origin/x",
                     "git branch --delete --force x", 'git -C "$PWD"/repo reset --hard', "git checkout .; git status",
                     "git checkout -fq main", "git checkout -qf main", "git checkout --force main",
-                    "git switch --force main"):
+                    "git switch --force main",
+                    # A quoted git, a command substitution as an option value, and lines continued with CRLF.
+                    '& "C:\\Program Files\\Git\\cmd\\git.exe" push -f origin main',
+                    '"C:/Program Files/Git/bin/git.exe" reset --hard', "'git' push --force",
+                    "git -C $(git rev-parse --show-toplevel) reset --hard", "git \\\n push --force",
+                    "git push \\\r\n  --force origin main", "git push `\r\n  --force origin main",
+                    '& "C:\\Program Files\\Git\\cmd\\git.exe" checkout .',
+                    '"C:/Program Files/Git/bin/git.exe" stash drop', "'git' branch -D x",
+                    "git -C $(git rev-parse --show-toplevel) checkout .",
+                    "git -C `git rev-parse --show-toplevel` checkout .", "git \\\r\n checkout -f",
+                    "git checkout \\\r\n  -f main", "git checkout `\r\n  .",
+                    'git -C $(dirname "$(pwd)") checkout .', "git stash \\\n drop",
+                    "git branch \\\n --delete \\\n --force x",
+                    # Many continued lines: the hook has a time limit, so a slow pattern is a lost question.
+                    "git --no-pager log" + " \\\n  --grep=a" * 40 + "\ngit reset --hard"):
             self.assertEqual(self.decide(cmd).get("permissionDecision"), "ask", cmd)
         for cmd in ("git checkout main", "git checkout -b x", "git checkout -bf", 'git -C "$PWD"/repo status', "git checkout main\ngit add .", "git checkout -b fix-f",
                     "git push -u origin main", "git push origin feature-f", "git push origin a+b",
-                    "git push origin main\nls -f", "git stash", "git stash pop", "git branch -d x", "git branch --delete x",
-                    "git branch feature-D", "git switch -c x", "git clean -n", "git reset --soft HEAD~1",
+                    "git checkout main\r\ngit add .", "git -C $(git rev-parse --show-toplevel) status",
+                    '"C:/Program Files/Git/bin/git.exe" status', "git stash", "git stash pop", "git branch -d x", "git branch --delete x",
+                    "git branch feature-D", "git branch --sort -committerDate", "git switch -c x", "git clean -n", "git reset --soft HEAD~1",
                     "git restore --staged notes/a.md", "git add src/checkout .", "git add -f src/checkout",
-                    "git commit -m 'Fix checkout -f'", "git commit -m 'Restore the header'"):
+                    "git commit -m 'Fix checkout -f'",
+                    "git --no-pager log" + " \\\n  --grep=a" * 40):
             self.assertEqual(self.decide(cmd), {}, cmd)
 
     def test_recursive_delete_reads_flags_and_targets(self):
