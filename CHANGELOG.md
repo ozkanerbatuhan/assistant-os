@@ -5,6 +5,7 @@
 - **Work log:** use `recap --project NAME` to filter by project before applying the record limit.
 - **Daily log:** compaction and session end update the same session entry. Sessions that cross midnight
   stay on their start date, and a failed model refresh keeps the previous summary.
+- **Doctor:** warns about broken wikilinks in memory in its text report.
 
 ## v0.2.5
 

@@ -9,9 +9,12 @@ is not evidence. (A health check once passed 8/8 while the log it guarded had ne
 """
 import json
 import os
+import posixpath
+import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib  # noqa: E402
@@ -135,11 +138,87 @@ def checks():
     return out
 
 
+def markdown_wikilinks(text):
+    from decision_impact import CODE_SPAN, LINK_RE
+
+    fence = ""
+    paragraph = False
+    for line in text.splitlines():
+        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if match and match[1].startswith(fence) and not match[2].strip():
+                fence = ""
+            continue
+        if match and not (match[1].startswith("`") and "`" in match[2]):
+            fence = match[1]
+            paragraph = False
+            continue
+        if not line.strip():
+            paragraph = False
+            continue
+        if line.startswith(("    ", "\t")) and not paragraph:
+            continue
+        if paragraph and re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", line):
+            paragraph = False
+            continue
+        paragraph = not re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", line)
+        yield from LINK_RE.findall(CODE_SPAN.sub("", line))
+
+
+def wikilink_key(path):
+    value = path.replace("\\", "/").lower()
+    return value[:-3] if value.endswith(".md") else value
+
+
+def broken_memory_links():
+    root = Path(lib.MEMORY_DIR)
+    if not root.is_dir():
+        return []
+    root = root.resolve()
+    if root != Path(lib.ROOT).resolve() / "memory":
+        return []
+
+    files = []
+    for folder, subfolders, names in os.walk(root):
+        folder = Path(folder)
+        subfolders[:] = [
+            name for name in sorted(subfolders)
+            if not (folder / name).is_symlink() and (folder / name).resolve() == folder / name
+        ]
+        for name in sorted(names):
+            path = folder / name
+            if not path.is_symlink() and path.is_file():
+                files.append(path)
+
+    paths = {wikilink_key(path.relative_to(root).as_posix()) for path in files}
+    stems = {posixpath.basename(path) for path in paths}
+    missing = []
+    for note in files:
+        if note.suffix.lower() != ".md":
+            continue
+        relative = note.relative_to(root)
+        for link in markdown_wikilinks(lib.read_text(note, "")):
+            link = link.strip()
+            target = wikilink_key(link)
+            if "/" in target:
+                near_note = posixpath.join(relative.parent.as_posix().lower(), target)
+                exists = posixpath.normpath(target) in paths or posixpath.normpath(near_note) in paths
+            else:
+                exists = target in stems
+            if target and not exists:
+                missing.append("memory/%s -> %s" % (relative.as_posix(), link))
+    return missing
+
+
 def main(argv):
     res = checks()
     if "--json" in argv:
         print(json.dumps(res, ensure_ascii=False, indent=2))
     else:
+        missing = broken_memory_links()
+        if missing:
+            res.append({"check": "memory wikilinks", "status": "warn",
+                        "detail": "%d broken link(s): %s" % (len(missing), "; ".join(missing[:5]))})
         for r in res:
             print("%-5s %-34s %s" % (r["status"], r["check"], r["detail"]))
         bad = sum(1 for r in res if r["status"] == "FAIL")
