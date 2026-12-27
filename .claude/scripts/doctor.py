@@ -11,6 +11,7 @@ import json
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -170,43 +171,58 @@ def wikilink_key(path):
     return value[:-3] if value.endswith(".md") else value
 
 
+def is_plain_entry(path, mode):
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return mode(info.st_mode) and not (
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def broken_memory_links():
-    root = Path(lib.MEMORY_DIR)
-    if not root.is_dir():
-        return []
-    root = root.resolve()
-    if root != Path(lib.ROOT).resolve() / "memory":
+    root = Path(lib.ROOT).resolve()
+    memory = root / "memory"
+    if not is_plain_entry(memory, stat.S_ISDIR):
         return []
 
-    files = []
+    excluded = {".git", ".claude"}
+    paths = set()
+    notes = []
     for folder, subfolders, names in os.walk(root):
         folder = Path(folder)
         subfolders[:] = [
             name for name in sorted(subfolders)
-            if not (folder / name).is_symlink() and (folder / name).resolve() == folder / name
+            if name.lower() not in excluded and is_plain_entry(folder / name, stat.S_ISDIR)
         ]
         for name in sorted(names):
+            if name.lower() in excluded:
+                continue
             path = folder / name
-            if not path.is_symlink() and path.is_file():
-                files.append(path)
+            relative = path.relative_to(root)
+            if is_plain_entry(path, stat.S_ISREG):
+                paths.add(wikilink_key(relative.as_posix()))
+                if path.suffix.lower() == ".md" and memory in path.parents:
+                    notes.append((path, relative))
 
-    paths = {wikilink_key(path.relative_to(root).as_posix()) for path in files}
     stems = {posixpath.basename(path) for path in paths}
     missing = []
-    for note in files:
-        if note.suffix.lower() != ".md":
-            continue
-        relative = note.relative_to(root)
+    for note, relative in notes:
         for link in markdown_wikilinks(lib.read_text(note, "")):
-            link = link.strip()
+            link = link.partition("^")[0].strip()
             target = wikilink_key(link)
             if "/" in target:
-                near_note = posixpath.join(relative.parent.as_posix().lower(), target)
-                exists = posixpath.normpath(target) in paths or posixpath.normpath(near_note) in paths
+                candidates = (
+                    target,
+                    posixpath.join("memory", target),
+                    posixpath.join(relative.parent.as_posix().lower(), target),
+                )
+                exists = any(posixpath.normpath(candidate) in paths for candidate in candidates)
             else:
                 exists = target in stems
             if target and not exists:
-                missing.append("memory/%s -> %s" % (relative.as_posix(), link))
+                missing.append("%s -> %s" % (relative.as_posix(), link))
     return missing
 
 
