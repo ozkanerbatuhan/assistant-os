@@ -1019,13 +1019,13 @@ class TestUpdate(Base):
         self.assertEqual(len([d for d in os.listdir(self.path(".claude", ".state")) if d.startswith("skills-")]), 1)
 
     def test_applying_the_same_version_leaves_the_real_backup_last(self):
-        before = os.listdir(self.path(".claude", ".state"))
+        state = Path(self.path(".claude", ".state"))
+        before = set(state.glob("backup-*"))
         clean = os.path.join(self.tmp, "same")
         pristine_copy(REPO, clean)
         r = self.run_script("update.py", ["apply", "--from", clean])
         self.assertIn(b"already up to date", r.stdout)
-        self.assertEqual([d for d in os.listdir(self.path(".claude", ".state")) if d.startswith("backup-")],
-                         [d for d in before if d.startswith("backup-")])
+        self.assertEqual(set(state.glob("backup-*")), before)
 
     @staticmethod
     def without_tests(src):
