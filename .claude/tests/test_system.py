@@ -1640,6 +1640,42 @@ class TestSyncedLogs(Base):
         self.assertTrue(st["hooks_on_this_machine"])
 
 
+class TestDoctorMemoryLinks(Base):
+    def test_reports_broken_memory_wikilinks_in_text_only(self):
+        clean = self.run_script("doctor.py")
+        clean_json = self.run_script("doctor.py", ["--json"])
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.assertEqual(clean_json.returncode, 0, clean_json.stderr)
+        self.assertNotIn(b"memory wikilinks", clean.stdout)
+
+        self.write("memory/details/Kept.md", "# A kept note\n\n[[../Doctor Links]]\n")
+        self.write("memory/details/attachment.txt", "[[Not a Markdown source]]")
+        self.write(
+            "memory/Doctor Links.md",
+            "[[Kept#Heading|Nice]] [[details/Kept.md]] [[attachment.txt]] [[Missing#Heading|Alias]]\n\n"
+            "```md\n[[Backtick example]]\n```\n\n"
+            "~~~\n[[Tilde example]]\n~~~\n\n"
+            "    [[Indented example]]\n\n"
+            "`[[Inline example]]`\n\n"
+            "# Heading [[ATX heading link]]\n    [[ATX code example]]\n\n"
+            "Heading [[Setext heading link]]\n-------\n    [[Setext code example]]\n\n"
+            "Paragraph text\n    [[Legitimate continuation]]\n",
+        )
+        result = self.run_script("doctor.py")
+        self.assertEqual(result.returncode, clean.returncode, result.stderr)
+        link_lines = [line for line in result.stdout.decode("utf-8").splitlines() if "memory wikilinks" in line]
+        self.assertEqual(len(link_lines), 1, result.stdout)
+        self.assertTrue(link_lines[0].startswith("warn"))
+        self.assertIn("4 broken link", link_lines[0])
+        for target in ("Missing", "ATX heading link", "Setext heading link", "Legitimate continuation"):
+            self.assertIn("memory/Doctor Links.md -> " + target, link_lines[0])
+        self.assertNotIn("code example", link_lines[0])
+
+        result_json = self.run_script("doctor.py", ["--json"])
+        self.assertEqual(result_json.returncode, clean_json.returncode, result_json.stderr)
+        self.assertEqual(json.loads(result_json.stdout), json.loads(clean_json.stdout))
+
+
 class TestWorkers(Base):
     modules = "workers"
 
