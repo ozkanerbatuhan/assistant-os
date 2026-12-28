@@ -1620,6 +1620,33 @@ class TestSync(Base):
         self.assertTrue(os.path.exists(os.path.join(b, names[5])))
         self.assertEqual(self.staged(b), ["notes/a.md"])
 
+    def test_what_is_staged_stays_staged_after_a_rebase(self):
+        a, b, note = self.pair()
+        self.put(b, "notes/gone.zip", "x")
+        self.git(b, "add", "-A")
+        self.git(b, "commit", "-qm", "by hand")
+        self.assertEqual(self.sync(b), "")
+        self.assertEqual(self.sync(a, "pull"), "")
+        self.put(b, note, "staged, clean\n")
+        self.put(b, "notes/held here.md", self.FAKE)
+        self.git(b, "add", "-A")
+        self.git(b, "rm", "-q", "notes/gone.zip")
+        self.put(b, note, self.FAKE)
+        index = self.git(b, "ls-files", "-s", note, "notes/held here.md")
+        for turn in ("one", "two"):
+            self.put(a, "notes/%s-a.md" % turn, "a\n")
+            self.assertEqual(self.sync(a), "")
+            self.put(b, "notes/%s-b.md" % turn, "b\n")
+            self.assertNotIn("push", self.sync(b))
+            self.assertEqual(self.pushed("notes/%s-b.md" % turn), "b\n")
+            self.assertEqual(self.get(b, "notes/%s-a.md" % turn), "a\n")
+            self.assertEqual(self.staged(b), ["notes/gone.zip", "notes/held here.md", note])
+            self.assertEqual(self.git(b, "ls-files", "-s", note, "notes/held here.md"), index)
+            self.assertEqual(self.get(b, note), self.FAKE)
+            self.assertEqual(self.pushed(note), "one\ntwo\nthree\n")
+            self.assertIsNone(self.pushed("notes/held here.md"))
+            self.sync(a, "pull")
+
     def test_first_commit_of_a_folder_leaves_the_held_back_file_out(self):
         fresh = os.path.join(self.tmp, self._testMethodName)
         pristine_copy(REPO, fresh)

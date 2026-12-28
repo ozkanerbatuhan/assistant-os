@@ -34,14 +34,14 @@ def _rel(path):
     return os.path.relpath(path, lib.ROOT).replace(os.sep, "/")
 
 
-def _git(args, timeout=20, index=None, strip=True):
+def _git(args, timeout=20, index=None, strip=True, stdin=None):
     env = dict(os.environ)
     if index:
         env["GIT_INDEX_FILE"] = index
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
-        r = subprocess.run(["git"] + args, cwd=lib.ROOT, env=env,
+        r = subprocess.run(["git"] + args, cwd=lib.ROOT, env=env, input=stdin,
                            capture_output=True, timeout=timeout, creationflags=NO_WINDOW,
                            encoding="utf-8", errors="replace")
         out = r.stdout or ""
@@ -120,14 +120,16 @@ def select_paths():
     return take, removed, held
 
 
+STAGED = ["-c", "core.quotepath=false", "diff", "--cached", "--no-renames", "-z"]
+
+
 def commit_only(paths, msg):
     """Commit these paths as they are staged. -> None, or the error.
 
     A plain `git commit` takes everything the user has staged, the skipped files too. The commit is
     made from a copy of the index without them, so the user's own index does not change. (`commit
     --only` reads the files again, and would bring back one that was removed with `rm --cached`.)"""
-    staged = ["-c", "core.quotepath=false", "diff", "--cached", "--name-only", "--no-renames", "-z"]
-    rc, out, err = _git(staged, strip=False)
+    rc, out, err = _git(STAGED + ["--name-only"], strip=False)
     if rc != 0:
         return "git diff: %s" % err[:200]
     names, ours = set(filter(None, out.split("\0"))), {p.rstrip("/") for p in paths}
@@ -145,7 +147,7 @@ def commit_only(paths, msg):
         shutil.copyfile(os.path.join(gitdir, "index"), index)
         for i in range(0, len(others), 100):
             _git(["--literal-pathspecs", "reset", "-q", "--"] + others[i:i + 100], timeout=60, index=index)
-        rc, out, err = _git(staged, index=index, strip=False)
+        rc, out, err = _git(STAGED + ["--name-only"], index=index, strip=False)
         if rc != 0 or set(filter(None, out.split("\0"))) - ours:
             return "could not leave out staged files: %s" % (err[:200] or ", ".join(others[:5]))
         rc, _, err = _git(["commit", "-m", msg], index=index)
@@ -264,16 +266,26 @@ def rebase():
 
     Uncommitted edits travel through --autostash. When the other machine changed the same file,
     git cannot put them back: it leaves conflict markers in the note, the edit in a stash nobody
-    looks at, and still exits 0. So that case is refused before anything moves."""
-    dirty = set(_names(["diff", "--name-only", "--no-renames", "-z", "HEAD"]))
+    looks at, and still exits 0. So that case is refused before anything moves.
+    It also puts staged edits back as unstaged ones, so what was staged is staged again afterwards."""
+    rc, out, err = _git(STAGED + ["--raw", "--no-abbrev"], strip=False)
+    if rc != 0:
+        return "git diff: %s" % err[:150]
+    raw = out.split("\0")[:-1]                   # ":old-mode new-mode old-id new-id status", path, ...
+    staged = [(meta.split(), path) for meta, path in zip(raw[::2], raw[1::2])]
+    dirty = set(_names(["diff", "--name-only", "--no-renames", "-z", "HEAD"])) | {path for _, path in staged}
     both = sorted(dirty & set(_names(["diff", "--name-only", "--no-renames", "-z", "HEAD...@{u}"])))
     if both:
         return "changed here (not committed) and on the other machine: %s" % ", ".join(both[:5])
     rc, _, err = _git(["rebase", "--autostash", "@{u}"], timeout=40)
+    files = _names(["diff", "--name-only", "--diff-filter=U", "-z"]) if rc != 0 else []
+    if rc != 0:
+        _git(["rebase", "--abort"], timeout=20)
+    if staged:
+        _git(["update-index", "-z", "--index-info"],
+             stdin="".join("%s %s\t%s\0" % (meta[1], meta[3], path) for meta, path in staged))
     if rc == 0:
         return None
-    files = _names(["diff", "--name-only", "--diff-filter=U", "-z"])
-    _git(["rebase", "--abort"], timeout=20)
     return "changed on both machines: %s" % ", ".join(files[:5]) if files else "rebase failed: %s" % err[:150]
 
 
