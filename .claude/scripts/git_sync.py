@@ -5,6 +5,7 @@ Scope: every change in the folder, with these exceptions:
   - files larger than MAX_BYTES;
   - text files containing secrets (lib.has_secret) - not added, health warns
     (lesson secret-scan-before-commit).
+What the user staged and this script skips stays staged and out of the commit.
 A narrow scope (memory folder only) once caused project notes to pile up on one machine
 while the other never saw them.
 
@@ -17,6 +18,7 @@ hanging in the background (LESSON 3 - silence is the default failure mode).
 """
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -32,15 +34,18 @@ def _rel(path):
     return os.path.relpath(path, lib.ROOT).replace(os.sep, "/")
 
 
-def _git(args, timeout=20):
+def _git(args, timeout=20, index=None, strip=True):
     env = dict(os.environ)
+    if index:
+        env["GIT_INDEX_FILE"] = index
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         r = subprocess.run(["git"] + args, cwd=lib.ROOT, env=env,
                            capture_output=True, timeout=timeout, creationflags=NO_WINDOW,
                            encoding="utf-8", errors="replace")
-        return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
+        out = r.stdout or ""
+        return r.returncode, out.strip() if strip else out, (r.stderr or "").strip()
     except subprocess.TimeoutExpired:
         return 124, "", "timed out (%ss)" % timeout
     except OSError as e:
@@ -80,31 +85,25 @@ def changed_files():
     # _git() strips output; the leading space of the first entry's " M" is lost, raw is needed here
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
     r = subprocess.run(["git", "-c", "core.quotepath=false", "status", "--porcelain=v1",
-                        "-z", "-uall"], cwd=lib.ROOT, env=env, capture_output=True,
+                        "-z", "-uall", "--no-renames"], cwd=lib.ROOT, env=env, capture_output=True,
                        creationflags=NO_WINDOW,
                        timeout=30, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError("git status: %s" % (r.stderr or "")[:200])
-    items, parts, i = [], (r.stdout or "").split("\0"), 0
-    while i < len(parts):
-        e = parts[i]
-        i += 1
-        if len(e) < 4:
-            continue
-        st, path = e[:2], e[3:]
-        if st[0] in "RC":  # rename: next part is the old path
-            i += 1
-        items.append((st, path))
-    return items
+    # --no-renames: a rename is a deletion and a new file, and each is judged on its own
+    return [(e[:2], e[3:]) for e in (r.stdout or "").split("\0") if len(e) >= 4]
 
 
 def select_paths():
-    """Paths to commit + those skipped because of secrets."""
-    take, held = [], []
+    """-> (paths to add and commit, deletions already staged, paths skipped because of secrets)"""
+    take, removed, held = [], [], []
     for st, path in changed_files():
         full = os.path.join(lib.ROOT, path)
         ext = os.path.splitext(path)[1].lower()
         if ext in SKIP_EXT:
+            continue
+        if st == "D ":  # `git add` fails on it: the path is gone, or ignored and only untracked
+            removed.append(path)
             continue
         if os.path.isfile(full):
             if os.path.getsize(full) > MAX_BYTES:
@@ -118,7 +117,44 @@ def select_paths():
                     held.append(path)
                     continue
         take.append(path)  # deleted files also land here: git add -A removes them
-    return take, held
+    return take, removed, held
+
+
+def commit_only(paths, msg):
+    """Commit these paths as they are staged. -> None, or the error.
+
+    A plain `git commit` takes everything the user has staged, the skipped files too. The commit is
+    made from a copy of the index without them, so the user's own index does not change. (`commit
+    --only` reads the files again, and would bring back one that was removed with `rm --cached`.)"""
+    staged = ["-c", "core.quotepath=false", "diff", "--cached", "--name-only", "--no-renames", "-z"]
+    rc, out, err = _git(staged, strip=False)
+    if rc != 0:
+        return "git diff: %s" % err[:200]
+    names, ours = set(filter(None, out.split("\0"))), {p.rstrip("/") for p in paths}
+    if not names & ours:
+        return None
+    others = sorted(names - ours)
+    if not others:
+        rc, _, err = _git(["commit", "-m", msg])
+        return "git commit: %s" % err[:200] if rc != 0 else None
+    rc, gitdir, err = _git(["rev-parse", "--absolute-git-dir"], timeout=5)
+    if rc != 0:
+        return "git rev-parse: %s" % err[:200]
+    index = os.path.join(gitdir, "sync-index-%d" % os.getpid())
+    try:
+        shutil.copyfile(os.path.join(gitdir, "index"), index)
+        for i in range(0, len(others), 100):
+            _git(["--literal-pathspecs", "reset", "-q", "--"] + others[i:i + 100], timeout=60, index=index)
+        rc, out, err = _git(staged, index=index, strip=False)
+        if rc != 0 or set(filter(None, out.split("\0"))) - ours:
+            return "could not leave out staged files: %s" % (err[:200] or ", ".join(others[:5]))
+        rc, _, err = _git(["commit", "-m", msg], index=index)
+        return "git commit: %s" % err[:200] if rc != 0 else None
+    except OSError as e:
+        return "could not copy the index: %s" % e
+    finally:
+        if os.path.exists(index):
+            os.remove(index)
 
 
 MODIFIED_RE = None
@@ -280,29 +316,27 @@ def commit_memory():
         refresh_modified(changed_files())
     except Exception as e:  # date refresh must never stop the commit
         lib.write_health("gitsync-modified", False, str(e)[:200])
-    take, held = select_paths()
+    take, removed, held = select_paths()
     if held:
         lib.write_health("gitsync-secret", False,
                          "contains secret, not committed: %s" % ", ".join(held[:5]))
     else:
         lib.write_health("gitsync-secret", True, "")
 
-    if take:
-        # in chunks: Windows command line breaks around 32K characters
-        for i in range(0, len(take), 100):
-            rc, _, err = _git(["add", "-A", "--"] + take[i:i + 100], timeout=60)
-            if rc != 0:
-                lib.write_health("gitsync-commit", False, "git add: %s" % err[:200])
-                return
-        rc, _, _ = _git(["diff", "--cached", "--quiet"])
+    # in chunks: Windows command line breaks around 32K characters
+    for i in range(0, len(take), 100):
+        rc, _, err = _git(["--literal-pathspecs", "add", "-A", "--"] + take[i:i + 100], timeout=60)
         if rc != 0:
-            msg = ("Session log: %s\n\nAutomatic from SessionEnd hook (%d files).\n"
-                   "Machine: %s" % (time.strftime("%Y-%m-%d %H:%M"), len(take),
-                                    lib.machine_name()))
-            rc, _, err = _git(["commit", "-m", msg])
-            if rc != 0:
-                lib.write_health("gitsync-commit", False, "git commit: %s" % err[:200])
-                return
+            lib.write_health("gitsync-commit", False, "git add: %s" % err[:200])
+            return
+    if take or removed:
+        msg = ("Session log: %s\n\nAutomatic from SessionEnd hook (%d files).\n"
+               "Machine: %s" % (time.strftime("%Y-%m-%d %H:%M"), len(set(take + removed)),
+                                lib.machine_name()))
+        problem = commit_only(take + removed, msg)
+        if problem:
+            lib.write_health("gitsync-commit", False, problem)
+            return
     lib.write_health("gitsync-commit", True, "")
 
     lib.write_health("gitsync-push", *push())

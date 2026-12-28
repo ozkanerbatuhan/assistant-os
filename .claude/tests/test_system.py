@@ -537,6 +537,15 @@ class TestRecallAndLessons(Base):
             json.dump(index, f)
         self.assertEqual(self.recalled(question), ["zh-backup"])
 
+    def test_note_with_a_secret_is_named_but_its_text_is_withheld(self):
+        self.write("notes/narwhal-login.md", "# Narwhal gateway\n\nRestart the narwhal gateway after the xylophone "
+                   "migration with " + "password" + ": abcdefgh1234\n")
+        out, _ = self.hook("recall.py", [], {"session_id": uuid.uuid4().hex,
+                                             "prompt": "restart the narwhal gateway after the xylophone migration"})
+        ctx = out.get("additionalContext", "")
+        self.assertIn("notes/narwhal-login.md", ctx)
+        self.assertNotIn("abcdefgh1234", ctx)
+
     def test_private_note_and_private_folder_are_never_recalled(self):
         self.write("notes/zebra-plan.md", "---\ntitle: Zebra plan\nvisibility: private\n---\nquokka wombat zebra migration plan\n")
         self.write("private/quokka.md", "---\ntitle: Quokka\n---\nquokka wombat zebra migration plan\n")
@@ -1540,6 +1549,91 @@ class TestSync(Base):
         self.assertEqual(self.get(b, "notes/fresh-a.md"), "new on a\n")
         self.assertEqual(self.sync(a, "pull"), "")
         self.assertEqual(self.get(a, "notes/fresh-b.md"), "new on b\n")
+
+    FAKE = "password" + ": abcdefgh1234\n"
+
+    def staged(self, root):
+        out = self.git(root, "-c", "core.quotepath=false", "diff", "--cached", "--no-renames", "--name-only")[1]
+        return sorted(out.splitlines())
+
+    def pushed(self, rel):
+        """The file as the private remote has it, or None."""
+        r = subprocess.run(["git", "--git-dir", self.bare, "show", "main:" + rel], capture_output=True, encoding="utf-8")
+        return r.stdout if r.returncode == 0 else None
+
+    def test_staged_file_that_was_held_back_stays_staged_and_is_not_committed(self):
+        _, b, note = self.pair()
+        self.put(b, "notes/held.md", self.FAKE)
+        self.put(b, "notes/by-hand.zip", "x")
+        self.git(b, "add", "-A")
+        entry = self.git(b, "ls-files", "-s", "notes/held.md", "notes/by-hand.zip")
+        self.put(b, note, "one\nchanged\nthree\n")
+        self.assertIn("contains secret, not committed: notes/held.md", self.sync(b))
+        self.assertEqual(self.pushed(note), "one\nchanged\nthree\n")
+        self.assertIsNone(self.pushed("notes/held.md"))
+        self.assertIsNone(self.pushed("notes/by-hand.zip"))
+        self.assertEqual(self.git(b, "log", "--all", "--format=%h", "--", "notes/held.md")[1], "")
+        self.assertEqual(self.staged(b), ["notes/by-hand.zip", "notes/held.md"])
+        self.assertEqual(self.git(b, "ls-files", "-s", "notes/held.md", "notes/by-hand.zip"), entry)
+        head = self.git(b, "rev-parse", "HEAD")
+        self.sync(b)                                      # nothing new: no empty commit either
+        self.assertEqual(self.git(b, "rev-parse", "HEAD"), head)
+
+    def test_staged_and_working_copy_differ(self):
+        _, b, note = self.pair()
+        self.put(b, "notes/cleaned.md", self.FAKE)        # staged with it, then taken out of the file
+        self.put(b, note, "staged, clean\n")
+        self.git(b, "add", "-A")
+        self.put(b, "notes/cleaned.md", "clean now\n")
+        self.put(b, note, self.FAKE)                      # the other way round
+        self.assertIn("not committed: " + note, self.sync(b))
+        self.assertEqual(self.pushed("notes/cleaned.md"), "clean now\n")
+        self.assertEqual(self.pushed(note), "one\ntwo\nthree\n")
+        self.assertEqual(self.staged(b), [note])
+        self.assertEqual(self.git(b, "show", ":" + note)[1], "staged, clean")
+        self.assertEqual(self.get(b, note), self.FAKE)
+
+    def test_staged_renames_deletions_and_unusual_names(self):
+        _, b, note = self.pair()
+        names = ["notes/iki kelime.md", "notes/\u015f\u0131k \u00f6\u011fle.md", "notes/[a].md", "notes/gone.md",
+                 "notes/gone unstaged.md", "notes/untracked again.md"]
+        for n in names:
+            self.put(b, n, "text of %s\n" % n)
+        self.assertEqual(self.sync(b), "")
+        self.put(b, "notes/a.md", self.FAKE)              # what the pattern notes/[a].md would match
+        self.git(b, "add", "notes/a.md")
+        self.git(b, "mv", names[1], "notes/yeni \u00e7ay.md")
+        self.git(b, "rm", "-q", names[3])
+        os.remove(os.path.join(b, names[4]))
+        self.git(b, "rm", "-q", "--cached", names[5])
+        with open(os.path.join(b, ".git", "info", "exclude"), "a", encoding="utf-8") as f:
+            f.write("\nnotes/untracked again.md\n")
+        self.put(b, names[0], "new text\n")
+        self.put(b, names[2], "new text\n")
+        health = self.sync(b)
+        self.assertEqual(health, "contains secret, not committed: notes/a.md")
+        self.assertEqual(self.pushed(names[0]), "new text\n")
+        self.assertEqual(self.pushed(names[2]), "new text\n")
+        self.assertEqual(self.pushed("notes/yeni \u00e7ay.md"), "text of %s\n" % names[1])
+        for gone in (names[1], names[3], names[4], names[5], "notes/a.md"):
+            self.assertIsNone(self.pushed(gone), gone)
+        self.assertTrue(os.path.exists(os.path.join(b, names[5])))
+        self.assertEqual(self.staged(b), ["notes/a.md"])
+
+    def test_first_commit_of_a_folder_leaves_the_held_back_file_out(self):
+        fresh = os.path.join(self.tmp, self._testMethodName)
+        pristine_copy(REPO, fresh)
+        self.git(self.tmp, "init", "-q", fresh)
+        for k, v in (("user.email", "c@example.invalid"), ("user.name", "c")):
+            self.git(fresh, "config", k, v)
+        os.makedirs(os.path.join(fresh, "notes"))
+        self.put(fresh, "notes/held.md", self.FAKE)
+        self.git(fresh, "add", "-A")
+        self.sync(fresh)
+        files = self.git(fresh, "ls-tree", "-r", "--name-only", "HEAD")[1].splitlines()
+        self.assertIn("CHANGELOG.md", files)
+        self.assertNotIn("notes/held.md", files)
+        self.assertEqual(self.staged(fresh), ["notes/held.md"])
 
 
 class TestSecretFormats(Base):

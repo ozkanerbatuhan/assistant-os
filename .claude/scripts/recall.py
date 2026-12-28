@@ -8,7 +8,7 @@ Design decisions (each one measured on real messages before it was kept):
   conversation and re-read on every later turn (30 messages x 800 tokens = 24K of waste).
 - Budget: total <= BUDGET characters (hard cap is 10,000 per hook).
 - Lesson -> its body is added (short). Note -> only path + the most relevant paragraph.
-- A lesson that contains a secret is not added with its body: context ends up in the transcript.
+- A lesson or note that contains a secret is not added with its text: context ends up in the transcript.
 - Lessons that were judged irrelevant/misleading at least twice and never helped are penalised.
 
 Hook use: stdin JSON {prompt, session_id}.   By hand: python recall.py --q "question" [--archive]
@@ -349,13 +349,12 @@ def render(chosen, query, budget=BUDGET):
     parts, used = [], 0
     for _, d in chosen:
         rel = os.path.relpath(d["path"], lib.ROOT).replace("\\", "/")
+        _, body = front(lib.read_text(d["path"], ""))
+        withheld = "(body withheld: it contains a secret. Read %s if needed.)" % rel if lib.has_secret(body) else ""
         if d["kind"] == "lesson":
-            _, body = front(lib.read_text(d["path"], ""))
-            if lib.has_secret(body):
-                block = "### lesson: %s — %s\n(body withheld: it contains a secret. Read %s if needed.)" % (
-                    d["id"], d["desc"], rel)
-            else:
-                block = "### lesson: %s — %s\n%s" % (d["id"], d["desc"], body.strip()[:MEM_BODY])
+            block = "### lesson: %s — %s\n%s" % (d["id"], d["desc"], withheld or body.strip()[:MEM_BODY])
+        elif withheld:
+            block = "### %s: %s\n%s" % (d["kind"], rel, withheld)
         else:
             block = "### %s: %s\n%s" % (d["kind"], rel, best_paragraph(d["path"], query))
         if used + len(block) > budget:

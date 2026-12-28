@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Sync:** the automatic commit takes only the files sync selected. A file you staged yourself and sync
+  skips (contains a secret, over 5 MB, an archive) stays staged and out of the commit. A file deleted with
+  `git rm` no longer stops the commit.
+- **Recall:** a note that contains a secret is named without its text, as lessons already were.
 - **MCP hub:** Undo restores disabled servers and, without intervening edits, the exact original config.
   `move` refuses when you already have a server of your own named `hub`.
 - **Guard, git identity:** with `git_email` set in `.claude/installed.json` (or `setup.py init --git-email`),
