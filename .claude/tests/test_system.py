@@ -383,6 +383,40 @@ class TestSessionHooks(Base):
         self.assertEqual(r.returncode, 0)
 
 
+class TestDailyLog(Base):
+    modules = "daily-log"
+
+    def test_local_mode_writes_todays_entry(self):
+        # A fake transcript in the Claude Code JSONL format: two user messages
+        # around one assistant reply, all timestamped today (local time).
+        today = time.strftime("%Y-%m-%d")
+        lines = [
+            {"type": "user", "timestamp": today + "T09:00:00",
+             "message": {"role": "user", "content": "Plan the release checklist"}},
+            {"type": "assistant", "timestamp": today + "T09:05:00",
+             "message": {"role": "assistant", "content": "Here is a first draft."}},
+            {"type": "user", "timestamp": today + "T09:10:00",
+             "message": {"role": "user", "content": "Add the rollback step"}},
+        ]
+        transcript = self.path("transcript.jsonl")
+        with open(transcript, "w", encoding="utf-8", newline="\n") as f:
+            for line in lines:
+                f.write(json.dumps(line) + "\n")
+        # Default mode is "local": no model call, run from the install root
+        # with the same environment the hook uses.
+        for _ in range(2):  # a second run updates the entry in place
+            r = self.run_script("daily_log.py", [transcript, SID])
+            self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        daily = os.path.join(self.root, "log", "daily")
+        entries = [name for name in os.listdir(daily) if name.startswith(today)]
+        self.assertEqual(len(entries), 1, entries)
+        with open(os.path.join(daily, entries[0]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("First message: Plan the release checklist", text)
+        self.assertIn("2 messages", text)
+        self.assertEqual(text.count("## Session"), 1, text)
+
+
 class TestMemoryAudit(Base):
     def test_distinguishes_orphan_from_missing_description(self):
         for slug in ("valid-note", "no-description", "unlisted-note"):
