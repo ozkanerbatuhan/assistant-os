@@ -95,18 +95,21 @@ def changed_files():
 
 
 def select_paths():
-    """-> (paths to add and commit, deletions already staged, paths skipped because of secrets)"""
-    take, removed, held = [], [], []
+    """-> (paths to add and commit, deletions already staged, paths skipped because of secrets, size/type exclusions)"""
+    take, removed, held, skipped = [], [], [], []
     for st, path in changed_files():
         full = os.path.join(lib.ROOT, path)
         ext = os.path.splitext(path)[1].lower()
         if ext in SKIP_EXT:
+            if ext not in {".log", ".tmp"} and os.path.isfile(full):
+                skipped.append((path, "type " + ext))
             continue
         if st == "D ":  # `git add` fails on it: the path is gone, or ignored and only untracked
             removed.append(path)
             continue
         if os.path.isfile(full):
             if os.path.getsize(full) > MAX_BYTES:
+                skipped.append((path, "over %d MB" % (MAX_BYTES // (1024 * 1024))))
                 continue
             if ext in TEXT_EXT:
                 try:
@@ -117,7 +120,20 @@ def select_paths():
                     held.append(path)
                     continue
         take.append(path)  # deleted files also land here: git add -A removes them
-    return take, removed, held
+    return take, removed, held, skipped
+
+
+def skipped_message(skipped):
+    """Bound the single health entry even for deeply nested paths."""
+    examples = []
+    for path, reason in skipped[:3]:
+        name = "".join(c if c.isprintable() else "?" for c in path)
+        if len(name) > 38:
+            name = "..." + name[-35:]
+        examples.append("%s (%s)" % (name, reason))
+    if len(skipped) > len(examples):
+        examples.append("%d more" % (len(skipped) - len(examples)))
+    return "not synced: %s. Commit manually or add to .gitignore" % ", ".join(examples)
 
 
 STAGED = ["-c", "core.quotepath=false", "diff", "--cached", "--no-renames", "-z"]
@@ -328,7 +344,8 @@ def commit_memory():
         refresh_modified(changed_files())
     except Exception as e:  # date refresh must never stop the commit
         lib.write_health("gitsync-modified", False, str(e)[:200])
-    take, removed, held = select_paths()
+    take, removed, held, skipped = select_paths()
+    lib.write_health("gitsync-skipped", not skipped, skipped_message(skipped) if skipped else "")
     if held:
         lib.write_health("gitsync-secret", False,
                          "contains secret, not committed: %s" % ", ".join(held[:5]))

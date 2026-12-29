@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Sync:** Health lists up to three files left out because of size or type, plus the remaining count. The warning clears when resolved. Logs and temporary files stay quiet.
 
 - **Sync:** the automatic commit takes only the files sync selected. A file you staged yourself and sync
   skips (contains a secret, over 5 MB, an archive) stays staged and out of the commit. A file deleted with

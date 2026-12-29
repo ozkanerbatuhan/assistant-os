@@ -1430,6 +1430,35 @@ class TestOnboarding(Base):
 
 class TestSync(Base):
     """Two clones of one private repository stand for two machines."""
+    def test_sync_reports_size_and_type_until_ignored(self):
+        _, a, _ = self.pair()
+        self.put(a, "notes/large.md", "x" * (5 * 1024 * 1024 + 1))
+        self.put(a, "notes/slides.ZIP", "archive")
+        self.put(a, "notes/debug.log", "log")
+        self.put(a, "notes/cache.tmp", "temporary")
+        report = self.sync(a)
+        self.assertIn("large.md", report)
+        self.assertIn("5 MB", report)
+        self.assertIn("slides.ZIP (type .zip)", report)
+        self.assertNotIn("debug.log", report)
+        self.assertNotIn("cache.tmp", report)
+        self.assertEqual(self.sync(a), report)
+        self.assertIsNone(self.pushed("notes/large.md"))
+        self.assertIsNone(self.pushed("notes/slides.ZIP"))
+        with open(os.path.join(a, ".gitignore"), "a", encoding="utf-8") as f:
+            f.write("\nnotes/large.md\nnotes/slides.ZIP\n")
+        self.assertEqual(self.sync(a), "")
+
+    def test_sync_bounds_skipped_file_report(self):
+        _, a, _ = self.pair()
+        for i in range(20):
+            self.put(a, "notes/slides-%02d.zip" % i, "archive")
+        report = self.sync(a)
+        self.assertIn("slides-00.zip", report)
+        self.assertIn("17 more", report)
+        self.assertNotIn("slides-19.zip", report)
+        self.assertLessEqual(len(report), 240)
+
     modules = "sync,daily-log"
 
     @classmethod
