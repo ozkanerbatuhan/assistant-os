@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 CLAUDE_DIR = os.path.dirname(SCRIPTS)
@@ -55,10 +56,65 @@ def read_text(path, default=None):
         return default
 
 
+_REPLACE_RETRY_DELAYS = (0.02, 0.04, 0.08, 0.16)
+
+
+def _replace_with_retry(src, dst):
+    """Replace dst with src, retrying briefly when dst is temporarily locked.
+
+    Windows refuses os.replace() while another program (Obsidian, a sync tool,
+    or an antivirus scanner) holds dst open. If retries still fail we raise
+    rather than falling back to an in-place write, because truncating the real
+    file on a locked or full disk risks losing the previous memory file; hook
+    entrypoints catch errors in safe_main() and record them in health.json.
+    """
+    for delay in _REPLACE_RETRY_DELAYS:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    os.replace(src, dst)
+
+
 def write_text(path, text):
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    # Follow symlinks so the link itself stays intact and its target is updated atomically.
+    target = os.path.realpath(path) if os.path.islink(path) else path
+    parent = os.path.dirname(target) or "."
+    os.makedirs(parent, exist_ok=True)
+
+    existing_mode = None
+    if os.name != "nt":
+        try:
+            existing_mode = stat.S_IMODE(os.stat(target).st_mode)
+        except OSError:
+            pass
+
+    # Dot-prefixed .tmp name stays in the same directory for atomic os.replace()
+    # and is ignored by recall (.md only) and git_sync (.tmp excluded).
+    # Not mkstemp: it always creates 0600, and a new file should get the usual mode
+    # (0666 without the umask bits). A private target stays private while it is written.
+    tmp_path = os.path.join(parent, ".tmp-%s.tmp" % uuid.uuid4().hex)
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                 0o666 if existing_mode is None else existing_mode)
+    replaced = False
+    try:
+        with io.open(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+        if existing_mode is not None:
+            try:
+                os.chmod(tmp_path, existing_mode)
+            except OSError:
+                pass
+        _replace_with_retry(tmp_path, target)
+        replaced = True
+    finally:
+        if not replaced:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def append_jsonl(path, row):

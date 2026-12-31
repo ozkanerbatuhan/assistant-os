@@ -2492,5 +2492,155 @@ class TestContextFill(Base):
         self.assertEqual(self.stop(p, "ctx-3").get("decision"), "block")
 
 
+class TestAtomicWriteText(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="assistant-write-")
+        self.scripts_dir = os.path.join(REPO, ".claude", "scripts")
+        if self.scripts_dir not in sys.path:
+            sys.path.insert(0, self.scripts_dir)
+        import lib
+        self.lib = lib
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _leftover_temps(self, directory=None):
+        d = directory or self.tmp
+        return [n for n in os.listdir(d) if n.endswith(".tmp")]
+
+    def test_write_error_keeps_old_file_and_removes_temp(self):
+        target = os.path.join(self.tmp, "Last-Session.md")
+        original = "original memory\n" * 200
+        self.lib.write_text(target, original)
+
+        real_open = self.lib.io.open
+
+        class FailingWriter:
+            def __init__(self, f):
+                self._f = f
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self._f.close()
+
+            def write(self, data):
+                self._f.write(data[:20])
+                raise OSError(28, "No space left on device")
+
+            def flush(self):
+                self._f.flush()
+
+        def fake_open(*args, **kwargs):
+            return FailingWriter(real_open(*args, **kwargs))
+
+        self.lib.io.open = fake_open
+        try:
+            with self.assertRaises(OSError):
+                self.lib.write_text(target, "new broken content\n" * 50)
+        finally:
+            self.lib.io.open = real_open
+
+        self.assertEqual(self.lib.read_text(target), original)
+        self.assertEqual(self._leftover_temps(), [])
+
+    def test_windows_locked_file_retries_and_cleans_up_on_persistent_lock(self):
+        target = os.path.join(self.tmp, "locked.md")
+        self.lib.write_text(target, "before\n")
+
+        real_replace = os.replace
+        real_sleep = self.lib.time.sleep
+        calls = {"n": 0}
+
+        def flaky_replace(src, dst):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                raise PermissionError("file in use by another process")
+            return real_replace(src, dst)
+
+        os.replace = flaky_replace
+        self.lib.time.sleep = lambda _s: None
+        try:
+            self.lib.write_text(target, "after-retry\n")
+        finally:
+            os.replace = real_replace
+            self.lib.time.sleep = real_sleep
+
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(self.lib.read_text(target), "after-retry\n")
+        self.assertEqual(self._leftover_temps(), [])
+
+        def always_locked(src, dst):
+            raise PermissionError("still locked")
+
+        os.replace = always_locked
+        self.lib.time.sleep = lambda _s: None
+        try:
+            with self.assertRaises(PermissionError):
+                self.lib.write_text(target, "should-not-replace\n")
+        finally:
+            os.replace = real_replace
+            self.lib.time.sleep = real_sleep
+
+        self.assertEqual(self.lib.read_text(target), "after-retry\n")
+        self.assertEqual(self._leftover_temps(), [])
+
+    def test_symlink_updates_target_and_preserves_link(self):
+        real_dir = os.path.join(self.tmp, "real")
+        os.makedirs(real_dir)
+        real_file = os.path.join(real_dir, "target.md")
+        self.lib.write_text(real_file, "v1\n")
+        link = os.path.join(self.tmp, "link.md")
+        try:
+            os.symlink(real_file, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this platform")
+
+        self.lib.write_text(link, "v2\n")
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(os.path.realpath(link), os.path.realpath(real_file))
+        self.assertEqual(self.lib.read_text(real_file), "v2\n")
+        self.assertEqual(self._leftover_temps(real_dir), [])
+        self.assertEqual(self._leftover_temps(self.tmp), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def test_new_file_gets_the_usual_mode(self):
+        import stat
+        target = os.path.join(self.tmp, "New.md")
+        old = os.umask(0o022)
+        try:
+            self.lib.write_text(target, "new\n")
+        finally:
+            os.umask(old)
+        self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o644)
+
+    @unittest.skipIf(os.name == "nt", "POSIX file mode bits")
+    def test_preserves_existing_posix_permissions(self):
+        import stat
+        target = os.path.join(self.tmp, "secret.md")
+        self.lib.write_text(target, "v1\n")
+        os.chmod(target, 0o640)
+        self.lib.write_text(target, "v2\n")
+        self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o640)
+        self.assertEqual(self.lib.read_text(target), "v2\n")
+
+    def test_two_processes_writing_same_file_leave_complete_content(self):
+        target = os.path.join(self.tmp, "shared.md")
+        worker = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import lib\n"
+            "payload = (sys.argv[3] + '\\n') * 200\n"
+            "for _ in range(25):\n"
+            "    lib.write_text(sys.argv[2], payload)\n"
+        )
+        p1 = subprocess.Popen([PY, "-c", worker, self.scripts_dir, target, "AAA-writer-1"])
+        p2 = subprocess.Popen([PY, "-c", worker, self.scripts_dir, target, "BBB-writer-2"])
+        self.assertEqual(p1.wait(timeout=30), 0)
+        self.assertEqual(p2.wait(timeout=30), 0)
+        final = self.lib.read_text(target)
+        self.assertIn(final, ("AAA-writer-1\n" * 200, "BBB-writer-2\n" * 200))
+        self.assertEqual(self._leftover_temps(), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

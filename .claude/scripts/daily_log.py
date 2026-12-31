@@ -21,7 +21,6 @@ import hashlib
 import json
 import os
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -139,16 +138,7 @@ def write_entry(summary, date, session_key, label="", keep_existing=False):
         updated = head + entry + "\n\n"
 
     # Keep the old log intact if the replacement cannot be fully written.
-    os.makedirs(DAILY_DIR, exist_ok=True)
-    pending = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
-                                          dir=DAILY_DIR, delete=False)
-    try:
-        with pending:
-            pending.write(updated)
-        os.replace(pending.name, path)
-    finally:
-        if os.path.exists(pending.name):
-            os.unlink(pending.name)
+    lib.write_text(path, updated)
     return True
 
 
