@@ -3,6 +3,11 @@
 ## Unreleased
 - **Sync:** Health lists up to three files left out because of size or type, plus the remaining count. The warning clears when resolved. Logs and temporary files stay quiet.
 
+- **Recall, area lessons, and project cards after compaction:** restarting a session with
+  `source=compact` now clears that session's seen lists (`recall-seen`, `area-seen`, `project-seen`)
+  so lessons, area indexes, and project cards can be injected again after compaction. Resumed
+  sessions (`source=resume`) and other concurrent sessions keep their seen lists, and corrupt seen
+  files no longer block injection.
 - **Sync:** the automatic commit takes only the files sync selected. A file you staged yourself and sync
   skips (contains a secret, over 5 MB, an archive) stays staged and out of the commit. A file deleted with
   `git rm` no longer stops the commit.

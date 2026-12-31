@@ -81,8 +81,7 @@ def index_text(name):
 
 
 def seen_path(session_id):
-    safe = re.sub(r"[^A-Za-z0-9_-]", "", session_id or "none")[:64]
-    return os.path.join(SEEN_DIR, safe + ".json")
+    return lib.seen_path("area-seen", session_id)
 
 
 def hook():
@@ -91,15 +90,17 @@ def hook():
     name = area_for(path) if path else None
     if not name:
         return
-    sid = data.get("session_id")
-    seen = set(lib.read_json(seen_path(sid), []) or []) if sid else set()
+    sid = lib.session_id(data)
+    spath = lib.seen_path("area-seen", data) if sid != "none" else None
+    raw = lib.read_json(spath, []) if spath else []
+    seen = {x for x in raw if isinstance(x, str)} if isinstance(raw, list) else set()
     if name in seen:
         return
     text = index_text(name)
     if not text:
         return
-    if sid:
-        lib.write_json(seen_path(sid), sorted(seen | {name}))
+    if spath:
+        lib.write_json(spath, sorted(seen | {name}))
     lib.emit("PreToolUse", "[Area lessons: %s] The file you are touching belongs to this area. Lessons "
                            "already learned here (once per session); open the file of any line that "
                            "applies:\n\n%s" % (name, text))

@@ -101,6 +101,8 @@ def start():
         lib.emit("SessionStart", "[Setup] assistant-os is not installed in this folder yet. Follow "
                  "CLAUDE.md: run the `setup` skill before anything else.")
         return
+    if data.get("source") == "compact" and not lib.already_invoked() and not lib.probing():
+        lib.clear_seen(data)
     if lib.enabled("sync") and not lib.already_invoked() and not lib.probing():
         # pull first, read second: the memory we inject may have been written on another machine
         def pull():

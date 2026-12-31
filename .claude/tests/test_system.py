@@ -676,6 +676,122 @@ class TestRecallAndLessons(Base):
         self.assertEqual([r["lesson"] for r in auto], ["secret-scan-before-commit"])
         self.assertTrue(all(r["verdict"] == "helped" for r in auto))   # never an automatic "irrelevant"
 
+    def test_compaction_clears_seen_lists_for_this_session_only(self):
+        orig_installed = self.read(".claude", "installed.json")
+        self.addCleanup(self.write, ".claude/installed.json", orig_installed)
+        self.write("memory/lessons/areas.json", json.dumps({"areas": {
+            "hardware": {"extensions": [".kicad_pcb"], "path_pattern": "datasheet"}}}))
+        self.write("memory/lessons/INDEX-hardware.md", "# Hardware\n- [Read stackup](x.md) — check layers first\n")
+        self.write(".claude/projects.json", json.dumps({"projects": {"orbit": {
+            "title": "Orbit", "paths": ["notes/orbit"], "rules": ["Keep builds green."]}}}))
+        self.write("notes/orbit/plan.md", "---\ntitle: plan\n---\nplan\n")
+
+        def trigger_all(sid):
+            rec, _ = self.hook("recall.py", [], {
+                "session_id": sid,
+                "prompt": "write the config file with python inside a bash heredoc and escape the backslash",
+            })
+            area, _ = self.hook("area_lessons.py", [], {
+                "session_id": sid, "tool_name": "Read",
+                "tool_input": {"file_path": "C:/work/board/main.kicad_pcb"},
+            })
+            proj, _ = self.hook("project_context.py", ["tool"], {
+                "session_id": sid, "tool_name": "Read", "cwd": self.root,
+                "tool_input": {"file_path": self.path("notes", "orbit", "plan.md")},
+            })
+            return rec, area, proj
+
+        sid_a, sid_b = "aaaa1111-comp", "bbbb2222-keep"
+        for sid in (sid_a, sid_b):
+            rec, area, proj = trigger_all(sid)
+            self.assertIn("heredoc-escape-corruption", rec.get("additionalContext", ""))
+            self.assertIn("check layers first", area.get("additionalContext", ""))
+            self.assertIn("[Project] Orbit", proj.get("additionalContext", ""))
+
+        # Second call before compaction is suppressed for session A.
+        self.assertEqual(trigger_all(sid_a), ({}, {}, {}))
+
+        # Resuming keeps the conversation, so seen lists must remain intact.
+        self.hook("hook.py", ["start"], {"session_id": sid_a, "source": "resume"})
+        self.assertEqual(trigger_all(sid_a), ({}, {}, {}))
+
+        # Compaction must clear session A even when optional modules are turned off.
+        cfg = json.loads(orig_installed)
+        cfg["modules"] = ["core"]
+        self.write(".claude/installed.json", json.dumps(cfg))
+        self.hook("hook.py", ["compact"], {"session_id": sid_a})
+        self.hook("hook.py", ["start"], {"session_id": sid_a, "source": "compact"})
+
+        rec, area, proj = trigger_all(sid_a)
+        self.assertIn("heredoc-escape-corruption", rec.get("additionalContext", ""))
+        self.assertIn("check layers first", area.get("additionalContext", ""))
+        self.assertIn("[Project] Orbit", proj.get("additionalContext", ""))
+
+        # Concurrent session B keeps its own seen lists.
+        self.assertEqual(trigger_all(sid_b), ({}, {}, {}))
+
+        # session_context.py compact also clears session A's seen lists on its own.
+        self.assertEqual(trigger_all(sid_a), ({}, {}, {}))
+        self.hook("session_context.py", ["compact"], {"session_id": sid_a, "source": "compact"})
+        rec, area, proj = trigger_all(sid_a)
+        self.assertIn("heredoc-escape-corruption", rec.get("additionalContext", ""))
+        self.assertIn("check layers first", area.get("additionalContext", ""))
+        self.assertIn("[Project] Orbit", proj.get("additionalContext", ""))
+
+    def test_seen_list_missing_or_broken_does_not_break_hooks(self):
+        self.write("memory/lessons/areas.json", json.dumps({"areas": {
+            "hardware": {"extensions": [".kicad_pcb"]}}}))
+        self.write("memory/lessons/INDEX-hardware.md", "# Hardware\n- [Read stackup](x.md) — check layers first\n")
+        self.write(".claude/projects.json", json.dumps({"projects": {"orbit": {
+            "title": "Orbit", "paths": ["notes/orbit"], "rules": ["Keep builds green."]}}}))
+        self.write("notes/orbit/plan.md", "---\ntitle: plan\n---\nplan\n")
+
+        # Missing seen files on compaction do not fail.
+        sid_missing = "cccc3333-miss"
+        out, r = self.hook("hook.py", ["start"], {"session_id": sid_missing, "source": "compact"})
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("additionalContext", out)
+
+        # Broken JSON and wrong JSON shapes in all three seen files still allow injection.
+        for idx, (rec_bad, area_bad, proj_bad) in enumerate((
+            ("{not-json", "{not-json", "{not-json"),
+            ("null", "123", "[]"),
+            ('{"a": 1}', "[{}]", '{"shown": "not-a-list"}'),
+        )):
+            sid = "dddd444%d-bad" % idx
+            self.write(".claude/.state/recall-seen/%s.json" % sid, rec_bad)
+            self.write(".claude/.state/area-seen/%s.json" % sid, area_bad)
+            self.write(".claude/.state/project-seen/%s.json" % sid, proj_bad)
+
+            rec, r1 = self.hook("recall.py", [], {
+                "session_id": sid,
+                "prompt": "write the config file with python inside a bash heredoc and escape the backslash",
+            })
+            area, r2 = self.hook("area_lessons.py", [], {
+                "session_id": sid, "tool_name": "Read",
+                "tool_input": {"file_path": "C:/work/board/main.kicad_pcb"},
+            })
+            proj, r3 = self.hook("project_context.py", ["tool"], {
+                "session_id": sid, "tool_name": "Read", "cwd": self.root,
+                "tool_input": {"file_path": self.path("notes", "orbit", "plan.md")},
+            })
+            self.assertEqual((r1.returncode, r2.returncode, r3.returncode), (0, 0, 0))
+            self.assertIn("heredoc-escape-corruption", rec.get("additionalContext", ""))
+            self.assertIn("check layers first", area.get("additionalContext", ""))
+            self.assertIn("[Project] Orbit", proj.get("additionalContext", ""))
+
+            # Compaction cleans up even broken seen files cleanly.
+            self.write(".claude/.state/recall-seen/%s.json" % sid, rec_bad)
+            _, r4 = self.hook("hook.py", ["start"], {"session_id": sid, "source": "compact"})
+            self.assertEqual(r4.returncode, 0)
+            self.assertFalse(os.path.exists(self.path(".claude", ".state", "recall-seen", sid + ".json")))
+
+        health = json.loads(self.read(".claude", ".state", "health.json")) if os.path.exists(
+            self.path(".claude", ".state", "health.json")) else []
+        bad_sources = [e.get("source") for e in health if e.get("source") in (
+            "recall", "area_lessons", "project-context", "hook-start")]
+        self.assertEqual(bad_sources, [])
+
 
 class TestGuards(Base):
     def decide(self, command, tool="Bash", event="pre", sid="99999999"):

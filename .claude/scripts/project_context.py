@@ -139,11 +139,15 @@ def card(name):
 
 def once(name, data):
     """True the first time this project is seen in this session."""
-    path = os.path.join(SEEN_DIR, lib.session_id(data) + ".json")
+    path = lib.seen_path("project-seen", data)
     seen = lib.read_json(path)
-    if name in (seen.get("shown") or []):
+    if not isinstance(seen, dict):
+        seen = {}
+    raw = seen.get("shown")
+    shown = [x for x in raw if isinstance(x, str)] if isinstance(raw, list) else []
+    if name in shown:
         return False
-    seen["shown"] = (seen.get("shown") or []) + [name]
+    seen["shown"] = shown + [name]
     seen["last"] = name
     lib.write_json(path, seen)
     return True

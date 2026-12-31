@@ -295,6 +295,26 @@ def session_id(data):
     return re.sub(r"[^\w-]", "", sid)[:64] or "none"
 
 
+SEEN_KINDS = ("recall-seen", "area-seen", "project-seen")
+
+
+def seen_path(kind, data):
+    """Per-session seen-list path for a hook kind ('recall-seen', 'area-seen', 'project-seen')."""
+    sid = session_id(data if isinstance(data, dict) else {"session_id": data})
+    return os.path.join(STATE_DIR, kind, sid + ".json")
+
+
+def clear_seen(data):
+    """Drop this session's seen lists so lessons, area indexes, and project cards can re-inject."""
+    if session_id(data) == "none":
+        return
+    for kind in SEEN_KINDS:
+        try:
+            os.remove(seen_path(kind, data))
+        except OSError:
+            pass
+
+
 def safe_main(source, fn):
     """Run a hook body. A hook never crashes the session: errors go to health.json, exit 0."""
     try:

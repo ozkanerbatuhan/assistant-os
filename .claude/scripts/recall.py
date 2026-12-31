@@ -390,8 +390,9 @@ def hook():
     if too_short(prompt) or lib.already_invoked():
         return
     sid = lib.session_id(data)
-    seen_path = os.path.join(SEEN_DIR, sid + ".json")
-    seen = set(lib.read_json(seen_path, []))
+    seen_path = lib.seen_path("recall-seen", data)
+    raw = lib.read_json(seen_path, [])
+    seen = {x for x in raw if isinstance(x, str)} if isinstance(raw, list) else set()
     budget = (lib.config().get("budgets") or {}).get("recall", BUDGET)
     idx = load_index()
     chosen = select(search(idx, prompt), seen, idx.get("n", 0))

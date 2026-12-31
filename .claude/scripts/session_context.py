@@ -141,8 +141,12 @@ def compact():
     """After a compaction: the last work records of THIS session. The summary blurs what was just
     done, so the assistant repeats finished work; the other sections know only earlier sessions."""
     data = lib.read_hook_input()
+    if data.get("source") != "compact":
+        return ""
+    if not lib.probing():
+        lib.clear_seen(data)
     sid = str(data.get("session_id") or "")[:8]
-    if data.get("source") != "compact" or not re.match(r"^[0-9a-f]{8}$", sid):
+    if not re.match(r"^[0-9a-f]{8}$", sid):
         return ""
     import work_log
     mine = [r for r in work_log.records() if r[1].get("session") == sid][:COMPACT_MAX]
