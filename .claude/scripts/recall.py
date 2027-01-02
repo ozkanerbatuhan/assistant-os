@@ -41,7 +41,7 @@ ALPHA = 0.5              # the question was drowned by the note's average; weigh
 # lessons (rules) not at all: a lesson written months ago is still valid today.
 RECENCY = {"log": (0.7, 14.0), "note": (0.3, 60.0), "lesson": (0.0, 1.0)}
 KIND_WEIGHT = {"lesson": 2.0, "note": 1.0, "log": 1.0}
-INDEX_VERSION = 3        # raise when tokens() or indexed doc fields change
+INDEX_VERSION = 4        # raise when tokens() or indexed doc fields change
 CACHE = os.path.join(lib.STATE_DIR, "recall-index.json")
 SEEN_DIR = os.path.join(lib.STATE_DIR, "recall-seen")
 RECALL_LOG = os.path.join(lib.LOG_DIR, "recall")
@@ -200,66 +200,141 @@ def passages(body):
     return res
 
 
-def build_index(archive=False):
-    docs = []
-    for doc_id, kind, path in sources(archive):
-        text = lib.read_text(path, "")
-        if not text.strip():
-            continue
-        meta, body = front(text)
-        if meta.get("visibility", "").lower() == "private":
-            continue   # never auto-injected or searched; opened only on explicit request
-        body = re.sub(r"~~[^~\n]+~~", " ", body)   # struck-through (superseded) text must not come back as current
-        title = meta.get("name") or meta.get("title") or doc_id
-        desc = meta.get("description", "")
-        tf = {}
-        for t, w in ((title + " " + doc_id, 3), (desc, 2), (body[:20000], 1)):   # field weights
-            for tok in tokens(t):
-                tf[tok] = tf.get(tok, 0) + w
-        doc = {"id": doc_id, "kind": kind, "path": path, "title": title, "desc": desc, "tf": tf,
-               "len": sum(tf.values()), "ps": passages(body[:20000]), "date": note_date(path, text)}
-        if meta.get("valid_to"):
-            doc["valid_to"] = meta["valid_to"]
-        machines = lib.parse_machines(meta.get("machines"))
-        if machines:
-            doc["machines"] = machines
-        docs.append(doc)
+def _file_sig(path):
+    try:
+        st = os.stat(path)
+        return [st.st_mtime_ns, st.st_size]
+    except OSError:
+        return None
+
+
+def _index_doc(doc_id, kind, path):
+    text = lib.read_text(path, "")
+    if not text.strip():
+        return None
+    meta, body = front(text)
+    if meta.get("visibility", "").lower() == "private":
+        return None   # never auto-injected or searched; opened only on explicit request
+    body = re.sub(r"~~[^~\n]+~~", " ", body)   # struck-through (superseded) text must not come back as current
+    title = meta.get("name") or meta.get("title") or doc_id
+    desc = meta.get("description", "")
+    tf = {}
+    for t, w in ((title + " " + doc_id, 3), (desc, 2), (body[:20000], 1)):   # field weights
+        for tok in tokens(t):
+            tf[tok] = tf.get(tok, 0) + w
+    doc = {"id": doc_id, "kind": kind, "path": path, "title": title, "desc": desc, "tf": tf,
+           "len": sum(tf.values()), "ps": passages(body[:20000]), "date": note_date(path, text)}
+    if meta.get("valid_to"):
+        doc["valid_to"] = meta["valid_to"]
+    machines = lib.parse_machines(meta.get("machines"))
+    if machines:
+        doc["machines"] = machines
+    return doc
+
+
+def _apply_doc_stats(df, pdf, totals, doc, sign):
     # BM25 statistics exclude logs: dozens of daily logs shifted idf and spoiled lesson/note ranking
-    df, pdf, pn, plen = {}, {}, 0, 0
-    base = [d for d in docs if d["kind"] != "log"]
-    for d in base:
-        for t in d["tf"]:
-            df[t] = df.get(t, 0) + 1
-        for p in d["ps"]:
-            pn += 1
-            plen += sum(p.values())
-            for t in p:
-                pdf[t] = pdf.get(t, 0) + 1
-    return {"version": INDEX_VERSION, "docs": docs, "df": df, "n": len(base), "pdf": pdf, "pn": pn,
-            "pavg": plen / max(1, pn),
-            "avg": sum(d["len"] for d in base) / max(1, len(base)), "built": time.time(), "root": lib.ROOT}
+    if doc["kind"] == "log":
+        return
+    totals[0] += sign
+    totals[1] += sign * doc["len"]
+    for t in doc["tf"]:
+        val = df.get(t, 0) + sign
+        if val > 0:
+            df[t] = val
+        else:
+            df.pop(t, None)
+    for p in doc["ps"]:
+        totals[2] += sign
+        totals[3] += sign * sum(p.values())
+        for t in p:
+            val = pdf.get(t, 0) + sign
+            if val > 0:
+                pdf[t] = val
+            else:
+                pdf.pop(t, None)
 
 
-def newest_mtime():
-    m = 0.0
-    for _, _, path in sources():
-        try:
-            m = max(m, os.path.getmtime(path))
-        except OSError:
-            pass
-    return m
+def _finalize_index(docs, files, df, pdf, totals):
+    n, tlen, pn, plen = totals
+    return {"version": INDEX_VERSION, "docs": docs, "files": files, "df": df, "n": n, "tlen": tlen,
+            "pdf": pdf, "pn": pn, "plen": plen, "pavg": plen / max(1, pn),
+            "avg": tlen / max(1, n), "built": time.time(), "root": lib.ROOT}
+
+
+def _valid_index(idx):
+    return (isinstance(idx, dict)
+            and idx.get("version") == INDEX_VERSION
+            and idx.get("root") == lib.ROOT
+            and isinstance(idx.get("docs"), list)
+            and isinstance(idx.get("files"), dict)
+            and isinstance(idx.get("df"), dict)
+            and isinstance(idx.get("pdf"), dict)
+            and all(type(idx.get(k)) is int and idx[k] >= 0 for k in ("n", "tlen", "pn", "plen")))
+
+
+def build_index(archive=False):
+    docs, files, df, pdf, totals = [], {}, {}, {}, [0, 0, 0, 0]
+    for doc_id, kind, path in sources(archive):
+        sig = _file_sig(path)
+        if sig is None:
+            continue
+        files[path] = sig
+        doc = _index_doc(doc_id, kind, path)
+        if doc is not None:
+            docs.append(doc)
+            _apply_doc_stats(df, pdf, totals, doc, 1)
+    return _finalize_index(docs, files, df, pdf, totals)
+
+
+def update_index(idx, archive=False):
+    """Update `idx` in place for added, edited, deleted or moved files.
+    Returns `(index, changed)`. Falls back to a full rebuild on older/malformed indexes."""
+    if not _valid_index(idx):
+        return build_index(archive), True
+    old_files = idx["files"]
+    current_sources, current_files = [], {}
+    for doc_id, kind, path in sources(archive):
+        sig = _file_sig(path)
+        if sig is None:
+            continue
+        current_sources.append((doc_id, kind, path))
+        current_files[path] = sig
+    if current_files == old_files:
+        return idx, False
+    old_docs = {(d["path"], d["kind"]): d for d in idx["docs"]}
+    old_doc_paths = {d["path"] for d in idx["docs"]}
+    current_meta = {(path, kind): doc_id for doc_id, kind, path in current_sources}
+    df = dict(idx["df"])
+    pdf = dict(idx["pdf"])
+    totals = [idx["n"], idx["tlen"], idx["pn"], idx["plen"]]
+    for (path, kind), old_doc in old_docs.items():
+        if (current_meta.get((path, kind)) != old_doc.get("id")
+                or old_files.get(path) != current_files.get(path)):
+            _apply_doc_stats(df, pdf, totals, old_doc, -1)
+    docs = []
+    for doc_id, kind, path in current_sources:
+        if old_files.get(path) == current_files[path]:
+            old_doc = old_docs.get((path, kind))
+            if old_doc is not None and old_doc.get("id") == doc_id:
+                docs.append(old_doc)
+                continue
+            if path in old_files and path not in old_doc_paths:
+                continue   # previously skipped (empty or visibility: private)
+        doc = _index_doc(doc_id, kind, path)
+        if doc is not None:
+            docs.append(doc)
+            _apply_doc_stats(df, pdf, totals, doc, 1)
+    return _finalize_index(docs, current_files, df, pdf, totals), True
 
 
 def load_index():
-    idx = lib.read_json(CACHE)
-    if (idx.get("version") == INDEX_VERSION and idx.get("root") == lib.ROOT
-            and idx.get("built", 0) >= newest_mtime() and idx.get("docs") is not None):
-        return idx
-    idx = build_index()
-    try:
-        lib.write_text(CACHE, json.dumps(idx, ensure_ascii=False))
-    except OSError:
-        pass
+    idx, changed = update_index(lib.read_json(CACHE))
+    if changed:
+        try:
+            lib.write_text(CACHE, json.dumps(idx, ensure_ascii=False))
+        except OSError:
+            pass
     return idx
 
 

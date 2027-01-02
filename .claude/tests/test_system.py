@@ -653,6 +653,140 @@ class TestRecallAndLessons(Base):
         self.assertIn("calyx-yesterday: expired", audit)
         self.assertNotIn("calyx-today: expired", audit)
 
+    def test_recall_incremental_index_matches_full_build(self):
+        import random
+        scripts_dir = os.path.join(REPO, ".claude", "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import lib
+        import recall
+
+        orig = (lib.ROOT, lib.LESSONS_DIR, lib.STATE_DIR, recall.CACHE)
+        try:
+            lib.ROOT = self.root
+            lib.LESSONS_DIR = self.path("memory", "lessons")
+            lib.STATE_DIR = self.path(".claude", ".state")
+            recall.CACHE = self.path(".claude", ".state", "recall-index.json")
+
+            rng = random.Random(51)
+            vocab = [
+                "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf",
+                "hotel", "india", "juliet", "kilo", "lima", "quartz", "nebula",
+            ]
+            folders = [
+                self.path("notes"),
+                self.path("notes", "sub"),
+                self.path("memory", "lessons"),
+                self.path("log", "2027-01"),
+            ]
+            for d in folders:
+                os.makedirs(d, exist_ok=True)
+
+            def make_body(step):
+                mode = rng.choice(["normal", "normal", "normal", "private", "empty"])
+                if mode == "empty":
+                    return "   \n"
+                words = " ".join(rng.choices(vocab, k=rng.randint(6, 18)))
+                extra = " ".join(rng.choices(vocab, k=rng.randint(6, 14)))
+                vis = "visibility: private\n" if mode == "private" else ""
+                return "---\ntitle: Doc %d\n%s---\n%s\n\n%s\n" % (step, vis, words, extra)
+
+            def assert_matches_full(idx):
+                full = recall.build_index()
+                for key in ("version", "docs", "files", "df", "n", "tlen", "pdf", "pn", "plen", "pavg", "avg", "root"):
+                    self.assertEqual(idx[key], full[key], "mismatch on %s" % key)
+
+            tracked = []
+            for i in range(10):
+                p = os.path.join(rng.choice(folders), "seed-%d.md" % i)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(make_body(i))
+                tracked.append(p)
+
+            idx = recall.load_index()
+            assert_matches_full(idx)
+
+            # Unchanged folder returns cached index without rewriting.
+            _, changed = recall.update_index(idx)
+            self.assertFalse(changed)
+
+            # 40 random add, edit, delete, and rename operations.
+            for step in range(40):
+                ops = ["add"]
+                if tracked:
+                    ops.extend(["edit", "edit", "delete", "rename"])
+                op = rng.choice(ops)
+                if op == "add":
+                    p = os.path.join(rng.choice(folders), "dyn-%d.md" % step)
+                    with open(p, "w", encoding="utf-8") as f:
+                        f.write(make_body(step))
+                    tracked.append(p)
+                elif op == "edit":
+                    p = rng.choice(tracked)
+                    with open(p, "w", encoding="utf-8") as f:
+                        f.write(make_body(step + 100))
+                    # Advance mtime so same-tick same-size edits are always distinct.
+                    st = os.stat(p)
+                    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+                elif op == "delete":
+                    p = tracked.pop(rng.randrange(len(tracked)))
+                    os.unlink(p)
+                elif op == "rename":
+                    p = tracked.pop(rng.randrange(len(tracked)))
+                    dst = os.path.join(rng.choice(folders), "moved-%d.md" % step)
+                    os.replace(p, dst)
+                    tracked.append(dst)
+
+                idx = recall.load_index()
+                assert_matches_full(idx)
+        finally:
+            lib.ROOT, lib.LESSONS_DIR, lib.STATE_DIR, recall.CACHE = orig
+
+    def test_recall_incremental_handles_old_version_and_concurrent_writes(self):
+        import concurrent.futures
+        scripts_dir = os.path.join(REPO, ".claude", "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import lib
+        import recall
+
+        orig = (lib.ROOT, lib.LESSONS_DIR, lib.STATE_DIR, recall.CACHE)
+        try:
+            lib.ROOT = self.root
+            lib.LESSONS_DIR = self.path("memory", "lessons")
+            lib.STATE_DIR = self.path(".claude", ".state")
+            recall.CACHE = self.path(".claude", ".state", "recall-index.json")
+
+            self.write("notes/amber-note.md", "---\ntitle: Amber\n---\nAmber backup policy and recovery.\n")
+            # Older v3 cache (without files/tlen/plen) triggers a clean full build.
+            lib.write_text(recall.CACHE, json.dumps({
+                "version": 3, "docs": [], "df": {}, "n": 0, "pdf": {}, "pn": 0,
+                "pavg": 0.0, "avg": 0.0, "built": time.time() + 1000, "root": self.root,
+            }))
+            idx = recall.load_index()
+            self.assertEqual(idx["version"], recall.INDEX_VERSION)
+            self.assertTrue(any(d["id"] == "amber-note" for d in idx["docs"]))
+
+            # Concurrent writers leave a valid JSON index on disk.
+            def worker(i):
+                p = self.path("notes", "race-%d.md" % i)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("---\ntitle: Race %d\n---\nConcurrent index update %d.\n" % (i, i))
+                return recall.load_index()
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(worker, range(8)))
+
+            with open(recall.CACHE, encoding="utf-8") as f:
+                saved = json.load(f)
+            self.assertEqual(saved["version"], recall.INDEX_VERSION)
+            final = recall.load_index()
+            full = recall.build_index()
+            for key in ("version", "docs", "files", "df", "n", "tlen", "pdf", "pn", "plen", "pavg", "avg", "root"):
+                self.assertEqual(final[key], full[key], key)
+        finally:
+            lib.ROOT, lib.LESSONS_DIR, lib.STATE_DIR, recall.CACHE = orig
+
     def test_verdicts_and_report(self):
         r = self.run_script("lesson_tracker.py", ["add", "--lesson", "heredoc-escape-corruption", "--verdict",
                                                   "recurred", "--note", "did it again", "--session", "s1"])
