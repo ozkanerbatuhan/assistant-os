@@ -271,7 +271,6 @@ readable without the system. If you used `mcp-hub`: `python .claude/scripts/mcp_
   message. Chinese and Japanese are matched by pairs of characters, so a word of one
   character, or a Japanese word written only in hiragana, is not found.
 - Scorecard measures are proxies counted from logs. They show where to look, not a verdict.
-- The RAM measurement in `mcp_placement.py` is Windows-only for now.
 - Free worker models hit rate limits and time out. The orchestration skill says what to do then.
 - Tested on Windows 11. macOS and Linux code paths exist and the tests are platform-neutral, but
   they have had less use. Reports welcome.

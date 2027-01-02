@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **MCP placement, cross-platform RAM measurement:** `mcp_placement.py`'s `tree_ram_mb()` now measures the total resident memory of a process and its descendants on macOS and Linux using `ps` (standard library only), removing the Windows-only limit.
 - **Sync:** Health lists up to three files left out because of size or type, plus the remaining count. The warning clears when resolved. Logs and temporary files stay quiet.
 
 - **Recall, area lessons, and project cards after compaction:** restarting a session with
