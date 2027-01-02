@@ -4,10 +4,9 @@
   python .claude/scripts/mcp_placement.py --name X --remote                # HTTP/SSE server (no local process)
   python .claude/scripts/mcp_placement.py --name X                       # usage count only
 
-Measures: (1) RAM of the process tree after starting the server (Windows, CIM), (2) how many times
-it was called in transcripts over the last 30 days (`mcp__X__` and `mcp__hub__X__`). Decision rule below.
-Part of the `mcp-hub` module (see mcp_hub.py). RAM measurement is Windows-only for now; on other
-systems the decision uses the call count alone.
+Measures: (1) RAM of the process tree after starting the server (Windows CIM; macOS/Linux `ps`),
+(2) how many times it was called in transcripts over the last 30 days (`mcp__X__` and
+`mcp__hub__X__`). Decision rule below. Part of the `mcp-hub` module (see mcp_hub.py).
 """
 import argparse
 import glob
@@ -46,21 +45,54 @@ def usage_count(name):
     return count
 
 
-def tree_ram_mb(pid):
-    """Total working set of pid and all descendants (MB)."""
-    if os.name != "nt":
+def _unix_tree_ram_mb(pid):
+    """Total resident memory (MB) of pid and all descendants via `ps` on macOS/Linux."""
+    try:
+        r = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,rss="],
+                           capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
         return None
+    if r.returncode != 0:
+        return None
+    rss_kb, children = {}, {}
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        try:
+            p, pp, rss = int(parts[0]), int(parts[1]), int(parts[2])
+        except ValueError:
+            continue
+        rss_kb[p] = rss
+        children.setdefault(pp, []).append(p)
+    if pid not in rss_kb:
+        return None
+    total_kb, stack, seen = 0, [pid], {pid}
+    while stack:
+        cur = stack.pop()
+        total_kb += rss_kb.get(cur, 0)
+        for child in children.get(cur, ()):
+            if child not in seen:
+                seen.add(child)
+                stack.append(child)
+    return int(total_kb / 1024)
+
+
+def tree_ram_mb(pid):
+    """Total working set / resident memory of pid and all descendants (MB)."""
+    if os.name != "nt":
+        return _unix_tree_ram_mb(pid)
     ps = (
         "$all=Get-CimInstance Win32_Process; $ids=@(%d); $n=0; "
         "while($ids.Count -ne $n){$n=$ids.Count; "
         "$ids=@($ids + ($all|?{$ids -contains $_.ParentProcessId}|%%{$_.ProcessId})|select -Unique)}; "
         "($all|?{$ids -contains $_.ProcessId}|Measure-Object WorkingSetSize -Sum).Sum" % pid
     )
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
-                         capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW).stdout.strip()
     try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW).stdout.strip()
         return int(float(out) / 2**20)
-    except ValueError:
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
 
 

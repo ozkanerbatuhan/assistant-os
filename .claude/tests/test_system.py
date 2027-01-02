@@ -2642,5 +2642,58 @@ class TestAtomicWriteText(unittest.TestCase):
         self.assertEqual(self._leftover_temps(), [])
 
 
+class TestMcpPlacement(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        path = os.path.join(REPO, ".claude", "scripts", "mcp_placement.py")
+        spec = importlib.util.spec_from_file_location("mcp_placement_under_test", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cls.mod = mod
+
+    @unittest.skipIf(os.name == "nt", "macOS/Linux ps tree measurement")
+    def test_tree_ram_mb_measures_parent_and_child_on_unix(self):
+        # Parent spawns a child that prints its PID once alive, then both wait on stdin.
+        child_code = "import sys; sys.stdout.write('READY\\n'); sys.stdout.flush(); sys.stdin.read()"
+        parent_code = (
+            "import subprocess, sys\n"
+            "c = subprocess.Popen([sys.executable, '-c', sys.argv[1]], "
+            "stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)\n"
+            "c.stdout.readline()\n"
+            "print(c.pid, flush=True)\n"
+            "try:\n"
+            "    sys.stdin.read()\n"
+            "finally:\n"
+            "    c.terminate()\n"
+            "    c.wait(timeout=5)\n"
+        )
+        parent = subprocess.Popen(
+            [PY, "-c", parent_code, child_code],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        )
+        try:
+            child_pid = int(parent.stdout.readline().strip())
+            tree_mb = self.mod.tree_ram_mb(parent.pid)
+            child_mb = self.mod.tree_ram_mb(child_pid)
+            self.assertIsInstance(tree_mb, int)
+            self.assertGreater(tree_mb, 0)
+            self.assertIsInstance(child_mb, int)
+            self.assertGreater(child_mb, 0)
+            self.assertGreaterEqual(tree_mb, child_mb)
+        finally:
+            for stream in (parent.stdin, parent.stdout):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+            try:
+                parent.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                parent.kill()
+                parent.wait(timeout=5)
+        self.assertIsNone(self.mod.tree_ram_mb(99999999))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
