@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Recall, incremental index updates:** `recall.py` now stores each file's mtime and size in `recall-index.json` (`INDEX_VERSION = 4`) and re-indexes only added, edited, deleted, or renamed notes while updating BM25 statistics incrementally. Older index files trigger a clean full rebuild automatically.
 - **Sync:** Health lists up to three files left out because of size or type, plus the remaining count. The warning clears when resolved. Logs and temporary files stay quiet.
 
 - **Recall, area lessons, and project cards after compaction:** restarting a session with
